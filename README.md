@@ -28,11 +28,12 @@ and the masks' sources: [docs/selection.md](docs/selection.md) and
 | Path | Content |
 |---|---|
 | `config/selection.yaml` | Parameters of the selection rule |
-| `src/sacatalogue/` | Masks and selection code |
+| `config/genesis_regions.yaml` | Genesis-region boxes (copied from the old monitor catalogue's code) |
+| `src/sacatalogue/` | Reader of the source files, masks, selection and genesis-region code |
 | `scripts/` | Download and build scripts (run on Swell) |
 | `tests/` | Unit tests (`pytest`) |
 | `metadata/sources.json` | Provenance registry: every input, its version, licence and transforms |
-| `docs/` | Selection, provenance, data format and mirror documentation |
+| `docs/` | Selection, provenance, data format, [build report](docs/build-report.md) and mirror documentation |
 | `data/` | Not in Git (data live on Swell and in releases) |
 
 ## Quick start

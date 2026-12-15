@@ -13,6 +13,8 @@ dependencies = ["numpy>=1.24", "pandas>=2.0,<3", "shapely>=2.0", "pyyaml>=6"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+# Needed by the build scripts (Parquet output, map), not by the library or the tests.
+build = ["pyarrow>=12", "matplotlib>=3.7"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
