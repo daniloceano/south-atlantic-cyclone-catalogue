@@ -1,0 +1,27 @@
+# Selection rule of the catalogue (decided by Danilo Couto de Souza, 2026-12-15).
+# A cyclone enters the catalogue if EITHER criterion holds; both are kept as flags
+# so the site can filter on each one.
+#
+#   genesis_on_continent    : the first track point lies over the South American
+#                             continent (Natural Earth country polygons whose
+#                             CONTINENT attribute is "South America").
+#   touches_south_atlantic  : at least one track point lies over the South Atlantic
+#                             as defined below.
+version: 1
+natural_earth:
+  release: v5.1.2            # git tag of nvkelso/natural-earth-vector
+  scale: 50m
+  land: ne_50m_land.geojson
+  countries: ne_50m_admin_0_countries.geojson
+  continent_attribute: CONTINENT
+  continent_value: South America
+south_atlantic:
+  lat_min: -60.0             # southern limit (60 S)
+  lat_max: 0.0               # Equator
+  lon_max: 20.0              # Cape Agulhas meridian (20 E)
+  cape_horn_lon: -67.27      # closes the basin in the south-west (Drake Passage)
+  cape_horn_lat: -55.98
+  # West of cape_horn_lon, an ocean point still counts as South Atlantic when it is
+  # north of cape_horn_lat, east of coastal_lon_min and has South American land to its
+  # west on the same latitude (e.g. the Argentine shelf, Golfo San Jorge).
+  coastal_lon_min: -70.0

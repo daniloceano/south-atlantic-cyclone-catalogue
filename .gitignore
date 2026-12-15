@@ -1,0 +1,7 @@
+# Data never go into Git: they live on Swell and in published releases.
+data/*
+!data/README.md
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/

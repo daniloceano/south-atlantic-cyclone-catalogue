@@ -1,0 +1,85 @@
+{
+  "$comment": [
+    "Provenance registry of the South Atlantic Cyclone Catalogue.",
+    "Same schema as data/metadata/sources.json in daniloceano/cyclone_monitor_south_atlantic.",
+    "No dataset enters the build without an entry here. Fields marked null are filled",
+    "by the import on Swell (see docs/provenance.md) before the data are used."
+  ],
+  "generated_by": "maintained by hand",
+  "sources": {
+    "gramcianinov_tracks": {
+      "kind": "data",
+      "name": "Atlantic extratropical cyclone tracks in 41 years of ERA5 and CFSR/CFSv2 databases",
+      "authors": [
+        "Gramcianinov, Carolina B.",
+        "Campos, Ricardo M.",
+        "de Camargo, Ricardo",
+        "Hodges, Kevin I.",
+        "Guedes Soares, Carlos",
+        "Peliz, Alvaro"
+      ],
+      "year": 2020,
+      "version": "V4",
+      "published": "2020-10-26",
+      "doi": "10.17632/kwcvfr52hp.4",
+      "url": "https://doi.org/10.17632/kwcvfr52hp.4",
+      "repository": "Mendeley Data",
+      "license": "CC-BY-4.0",
+      "latest_version_checked": "2026-12-15 (V4 is the latest listed on Mendeley Data)",
+      "access_date": null,
+      "files": null,
+      "swell_path": null,
+      "role": "Every cyclone track in the catalogue: ERA5 feature tracking (TRACK, Hodges) of 850 hPa relative vorticity, spectrally filtered to T42.",
+      "variables": null,
+      "coverage": null,
+      "transforms": [
+        "Longitudes mapped from 0..360 to -180..180.",
+        "Selection rule of config/selection.yaml applied; both criteria kept as flags."
+      ]
+    },
+    "natural_earth": {
+      "kind": "data",
+      "name": "Natural Earth 1:50m land and admin-0 countries",
+      "authors": [
+        "Natural Earth (Nathaniel Vaughn Kelso, Tom Patterson and contributors)"
+      ],
+      "version": "v5.1.2",
+      "url": "https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson",
+      "repository": "GitHub",
+      "license": "Public domain",
+      "access_date": "2026-12-15",
+      "files": {
+        "ne_50m_land.geojson": "sha256:e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b",
+        "ne_50m_admin_0_countries.geojson": "sha256:3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb"
+      },
+      "role": "Land/ocean and South American continent masks of the selection rule.",
+      "variables": [
+        "genesis_on_continent",
+        "touches_south_atlantic"
+      ],
+      "transforms": [
+        "Countries with CONTINENT == 'South America' merged into one continent polygon."
+      ]
+    },
+    "genesis_regions": {
+      "kind": "method",
+      "name": "The properties and genesis environments of South Atlantic cyclones",
+      "authors": [
+        "Gramcianinov, Carolina B.",
+        "Hodges, Kevin I.",
+        "Camargo, Ricardo de"
+      ],
+      "year": 2019,
+      "journal": "Climate Dynamics",
+      "volume": "53(7)",
+      "pages": "4115-4140",
+      "doi": "10.1007/s00382-019-04778-7",
+      "url": "https://doi.org/10.1007/s00382-019-04778-7",
+      "role": "Definition of the genesis hotspots (ARG, LA-PLATA, SE-BR) used to label each cyclone.",
+      "variables": [
+        "genesis_region"
+      ],
+      "transforms": []
+    }
+  }
+}

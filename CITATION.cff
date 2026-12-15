@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use this catalogue, please cite it and the original track database."
+title: "South Atlantic Cyclone Catalogue"
+type: software
+authors:
+  - family-names: "Couto de Souza"
+    given-names: "Danilo"
+license: MIT
+repository-code: "https://github.com/daniloceano/south-atlantic-cyclone-catalogue"
+references:
+  - type: dataset
+    title: "Atlantic extratropical cyclone tracks in 41 years of ERA5 and CFSR/CFSv2 databases"
+    authors:
+      - family-names: Gramcianinov
+        given-names: Carolina B.
+      - family-names: Campos
+        given-names: Ricardo M.
+      - family-names: de Camargo
+        given-names: Ricardo
+      - family-names: Hodges
+        given-names: Kevin I.
+      - family-names: Guedes Soares
+        given-names: Carlos
+      - family-names: Peliz
+        given-names: Alvaro
+    year: 2020
+    version: "4"
+    doi: "10.17632/kwcvfr52hp.4"
+    publisher:
+      name: "Mendeley Data"
+    license: CC-BY-4.0
