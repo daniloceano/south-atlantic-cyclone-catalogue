@@ -4,9 +4,15 @@
 An old ``track_id`` is linked to a new one only if
   1. both tracks have exactly the same set of timestamps, and
   2. at every timestamp, |lon_old - lon_new| and |lat_old - lat_new| are within
-     ``tol = 0.5 * 10**-d + 1e-9`` degrees, where ``d`` is the number of decimals stored
-     in the old file (measured from the file, not assumed): the old value equals the new
-     one rounded to the old file's precision; 1e-9 only absorbs binary floating point.
+     ``tol = 0.5 * 10**-d + 1e-9`` degrees, where ``d`` is the precision at which the old
+     file stores that track, measured from the file (not assumed): the largest number of
+     decimals written in the track's longitudes and latitudes. The old file was written
+     with the shortest representation of each float, so trailing zeros are dropped
+     (-42.1236 is -42.12360) and values derived by ``lon - 360`` from 6-decimal numbers
+     carry binary artefacts (-65.98846400000002); decimals beyond 6, the precision of the
+     Gramcianinov files, are therefore counted as 6. The rule says: the old value equals
+     the new one rounded to the precision the old file kept; 1e-9 only absorbs binary
+     floating point.
 Old tracks with no candidate stay unmatched; with more than one candidate (or when two
 old tracks claim the same new one) they are reported as ambiguous and never resolved.
 Identifiers are compared, never rewritten.
@@ -52,14 +58,9 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-def max_decimals(path: Path, columns: list[str]) -> dict:
-    """Largest number of decimals written in each column of a CSV (read as text)."""
-    text = pd.read_csv(path, usecols=columns, dtype=str)
-    out = {}
-    for c in columns:
-        dec = text[c].dropna().str.extract(r"\.(\d+)$", expand=False).fillna("").str.len()
-        out[c] = int(dec.max())
-    return out
+def decimals_of(text: pd.Series) -> pd.Series:
+    """Number of decimals written in each value of a column read as text."""
+    return text.str.extract(r"\.(\d+)$", expand=False).fillna("").str.len()
 
 
 def by_track(df: pd.DataFrame) -> dict:
@@ -69,6 +70,41 @@ def by_track(df: pd.DataFrame) -> dict:
         out[int(tid)] = (g["time"].to_numpy(), g["lon"].to_numpy(), g["lat"].to_numpy(),
                          g["vor42"].to_numpy())
     return out
+
+
+def diagnose(t, lon, lat, tol, new_tracks, by_time, last_new_time) -> dict:
+    """Why an old track has no exact twin. Diagnostics only: never used to link.
+
+    Counts, for every new track, how many of the old track's points it reproduces
+    exactly (same time, position within ``tol``) and reports the best one.
+    """
+    if t[0] > last_new_time.to_datetime64():
+        return {"reason": "genesis after the last time of the new database"}
+    shared = defaultdict(int)
+    nearest = np.inf     # closest new point at the same timestamps (degrees, lon/lat plane)
+    for tm, x, y in zip(t, lon, lat):
+        if tm not in by_time:
+            continue
+        ids, nx, ny = by_time[tm]
+        nearest = min(nearest, float(np.hypot(nx - x, ny - y).min()))
+        hit = (np.abs(nx - x) <= tol) & (np.abs(ny - y) <= tol)
+        for nid in ids[hit]:
+            shared[int(nid)] += 1
+    if not shared:
+        return {"reason": "no point of the track is in the new database",
+                "nearest_new_point_deg": nearest if np.isfinite(nearest) else None}
+    best = max(shared, key=shared.get)
+    nt = new_tracks[best][0]
+    if shared[best] == len(t) and len(nt) > len(t):
+        why = "all points found in one longer new track (old track is a segment of it)"
+    elif shared[best] == len(t):
+        why = "all points found, but in more than one new track"
+    elif shared[best] == len(nt):
+        why = "part of the points found; the new track is a segment of the old one"
+    else:
+        why = "part of the points found in one new track (different start or end)"
+    return {"reason": why, "closest_new_track_id": best, "closest_shared_points": shared[best],
+            "old_points": len(t), "closest_new_points": len(nt), "nearest_new_point_deg": nearest}
 
 
 def main() -> int:
@@ -86,10 +122,15 @@ def main() -> int:
     old_path = Path(args.old)
 
     # ---- old catalogue (read-only) --------------------------------------------------
-    decimals = max_decimals(old_path, ["lon vor", "lat vor", "vor42"])
-    d = min(decimals["lon vor"], decimals["lat vor"])
-    tol = 0.5 * 10.0 ** (-d) + 1e-9
-    old = pd.read_csv(old_path, usecols=list(OLD_COLUMNS)).rename(columns=OLD_COLUMNS)
+    old = pd.read_csv(old_path, usecols=list(OLD_COLUMNS), dtype={"lon vor": str, "lat vor": str})
+    old = old.rename(columns=OLD_COLUMNS)
+    dec = pd.concat([decimals_of(old["lon"]), decimals_of(old["lat"])], axis=1).max(axis=1)
+    decimals_hist = {int(k): int(v) for k, v in dec.value_counts().sort_index().items()}
+    old["prec"] = dec.clip(upper=6)
+    track_prec = old.groupby("track_id")["prec"].max()
+    tol_of = {int(k): 0.5 * 10.0 ** (-int(v)) + 1e-9 for k, v in track_prec.items()}
+    old["lon"] = old["lon"].astype(float)
+    old["lat"] = old["lat"].astype(float)
     old["time"] = pd.to_datetime(old["time"])
     old_dups = int(old.duplicated(["track_id", "time"]).sum())
     old_tracks = by_track(old)
@@ -111,12 +152,18 @@ def main() -> int:
     selected = set(int(i) for i in cat["track_id"])
     new_region = cat.set_index("track_id")["genesis_region"]
 
+    # Points of the new database by timestamp, for the diagnostics of unmatched tracks.
+    by_time = {tm: (g["track_id"].to_numpy(), g["lon"].to_numpy(), g["lat"].to_numpy())
+               for tm, g in new_points.groupby("time", sort=False)}
+    last_new_time = new_points["time"].max()
+
     index = defaultdict(list)          # (first time, n points) -> new ids
     for tid, (t, *_rest) in new_tracks.items():
         index[(t[0], len(t))].append(tid)
 
     rows = []
     for oid, (t, lon, lat, vor) in old_tracks.items():
+        tol = tol_of[oid]
         cands = []
         for nid in index.get((t[0], len(t)), []):
             nt, nlon, nlat, nvor = new_tracks[nid]
@@ -135,20 +182,16 @@ def main() -> int:
         elif len(cands) > 1:
             row.update(status="ambiguous", candidates=" ".join(str(c[0]) for c in cands))
         else:
-            # Diagnostics only (never used to link): why did the same identifier not match?
-            if oid not in new_tracks:
-                why = "identifier not in the new database"
-            else:
-                nt, nlon, nlat, _ = new_tracks[oid]
-                if not np.array_equal(nt, t):
-                    why = "same identifier, different timestamps"
-                else:
-                    why = (f"same identifier and timestamps, positions differ by up to "
-                           f"{max(np.abs(nlon - lon).max(), np.abs(nlat - lat).max()):.6f} deg")
-            row.update(status="unmatched", reason=why)
+            row.update(status="unmatched", **diagnose(t, lon, lat, tol, new_tracks, by_time, last_new_time))
         rows.append(row)
 
     res = pd.DataFrame(rows)
+    for c in ["new_track_id", "max_abs_dlon", "max_abs_dlat", "max_abs_dpos", "max_abs_dvor42",
+              "same_id", "new_selected", "new_genesis_region", "candidates", "reason",
+              "closest_new_track_id", "closest_shared_points", "old_points", "closest_new_points",
+              "nearest_new_point_deg"]:
+        if c not in res:
+            res[c] = None
     # Two old tracks claiming the same new track: ambiguous as well.
     m = res["status"] == "matched"
     dup_new = res.loc[m, "new_track_id"].duplicated(keep=False)
@@ -160,19 +203,25 @@ def main() -> int:
                       "max_abs_dvor42", "same_id", "new_selected", "new_genesis_region"]] = None
     cols = ["old_track_id", "new_track_id", "status", "n_candidates", "same_id", "new_selected",
             "max_abs_dlon", "max_abs_dlat", "max_abs_dpos", "max_abs_dvor42", "old_region",
-            "new_genesis_region", "candidates", "reason"]
+            "new_genesis_region", "candidates", "reason", "closest_new_track_id",
+            "closest_shared_points", "old_points", "closest_new_points", "nearest_new_point_deg"]
     for c in cols:
         if c not in res:
             res[c] = None
     res = res[cols].sort_values("old_track_id")
-    res["new_track_id"] = res["new_track_id"].astype("Int64")
+    res["new_track_id"] = pd.to_numeric(res["new_track_id"]).astype("Int64")
+    for c in ("closest_new_track_id", "closest_shared_points", "old_points", "closest_new_points"):
+        res[c] = pd.to_numeric(res[c]).astype("Int64")
+    res["tolerance_deg"] = res["old_track_id"].map(tol_of)
     res.to_csv(out / "old_to_new_ids.csv", index=False)
 
     matched = res[res["status"] == "matched"]
     q = [0, 0.5, 0.9, 0.99, 1.0]
     summary = {
         "old_file": str(old_path), "old_file_sha256": sha256_of(old_path),
-        "old_decimals": decimals, "tolerance_deg": tol,
+        "old_decimals_written_per_value": decimals_hist,
+        "old_track_precision_decimals": {int(k): int(v) for k, v in track_prec.value_counts().sort_index().items()},
+        "tolerance_deg_by_precision": {int(d): 0.5 * 10.0 ** (-int(d)) + 1e-9 for d in sorted(track_prec.unique())},
         "old_points": int(len(old)), "old_duplicated_timestamps": old_dups,
         "old_tracks": int(len(res)),
         "matched_1to1": int(len(matched)),
@@ -180,10 +229,24 @@ def main() -> int:
         "ambiguous": int((res["status"] == "ambiguous").sum()),
         "matched_same_id": int(matched["same_id"].astype(bool).sum()),
         "matched_new_selected": int(matched["new_selected"].astype(bool).sum()),
+        "old_track_precision_decimals_matched": {
+            int(k): int(v) for k, v in track_prec.loc[matched["old_track_id"]].value_counts().sort_index().items()},
+        "unmatched_no_point_track_length": {
+            str(k): float(v) for k, v in pd.Series([len(old_tracks[i][0]) for i in res.loc[
+                res["reason"] == "no point of the track is in the new database", "old_track_id"]], dtype=float)
+            .quantile([0, 0.5, 1.0]).items()},
+        "matched_track_length": {str(k): float(v) for k, v in pd.Series(
+            [len(old_tracks[i][0]) for i in matched["old_track_id"]], dtype=float).quantile([0, 0.5, 1.0]).items()},
+        "unmatched_no_point_nearest_new_point_deg": {
+            str(k): float(v) for k, v in res.loc[res["reason"] == "no point of the track is in the new database",
+                                                 "nearest_new_point_deg"].astype(float)
+            .quantile([0, 0.1, 0.5, 1.0]).items()},
+        "unmatched_after_2019": int((res.loc[res["status"] == "unmatched", "reason"]
+                                     == "genesis after the last time of the new database").sum()),
         "matched_region_equal": int((matched["old_region"].fillna("none")
                                      == matched["new_genesis_region"].fillna("none")).sum()),
         "unmatched_reasons": {str(k): int(v) for k, v in res.loc[res["status"] == "unmatched", "reason"]
-                              .str.replace(r"[\d.]+ deg$", "N deg", regex=True).value_counts().items()},
+                              .value_counts().items()},
         "max_abs_dpos_quantiles_deg": {str(k): float(v) for k, v in
                                        matched["max_abs_dpos"].astype(float).quantile(q).items()}
         if len(matched) else {},
@@ -205,7 +268,7 @@ def main() -> int:
     }
     (out / "match_summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     print(json.dumps({k: summary[k] for k in ("old_tracks", "matched_1to1", "unmatched", "ambiguous",
-                                              "tolerance_deg")}, indent=1))
+                                              "old_track_precision_decimals")}, indent=1))
     return 0
 
 

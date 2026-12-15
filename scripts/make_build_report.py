@@ -268,26 +268,46 @@ def main() -> int:
     L.append(f"Old catalogue: `{m['old_file']}` (read-only Swell safety copy; sha256 "
              f"`{m['old_file_sha256'][:16]}…`), {m['old_points']:,} points, {m['old_tracks']:,} tracks, "
              f"years {m['old_years'][0]}–{m['old_years'][1]}.\n")
-    L.append(f"**Rule:** an old `track_id` is linked to a new one only if both tracks have exactly the same "
-             f"set of timestamps and, at every timestamp, |Δlon| and |Δlat| ≤ {m['tolerance_deg']:.9f}°. "
-             f"The old file stores longitude and latitude with at most {m['old_decimals']['lon vor']} and "
-             f"{m['old_decimals']['lat vor']} decimals (measured from the file; the new file has 6), so the "
-             "tolerance is half a unit of the old file's last decimal plus 1e-9 for binary floating point: "
-             "the old value must equal the new one rounded to the old precision. Candidates are searched "
-             "among **all** ERA5 ExSAt tracks, so ambiguity would be detected. Identifiers are compared, "
-             "never rewritten.\n")
+    tols = m["tolerance_deg_by_precision"]
+    L.append("**Rule:** an old `track_id` is linked to a new one only if both tracks have exactly the same "
+             "set of timestamps and, at every timestamp, |Δlon| and |Δlat| ≤ tol = 0.5·10⁻ᵈ + 10⁻⁹ degrees, "
+             "where *d* is the precision at which the old file stores that track. Precision is measured "
+             "from the file, not assumed: the old table was written with the shortest representation of "
+             "each float, so trailing zeros are dropped (`-42.1236` is `-42.12360`) and values computed as "
+             "`lon − 360` from 6-decimal numbers carry binary artefacts (`-65.98846400000002`). So *d* = "
+             "the largest number of decimals written in the track's longitudes and latitudes, with anything "
+             "beyond 6 (the precision of the Gramcianinov files) counted as 6. In words: the old value must "
+             "equal the new one rounded to the precision the old file kept; 10⁻⁹ only absorbs binary "
+             "floating point. Candidates are searched among **all** ERA5 ExSAt tracks (not only the selected "
+             "ones), so ambiguity would be detected. Identifiers are compared, never rewritten.\n")
+    L.append(table(["Decimals written per value (lon/lat, max of the two)", *m["old_decimals_written_per_value"].keys()],
+                   [["Points", *(f"{v:,}" for v in m["old_decimals_written_per_value"].values())]]))
+    L.append("")
+    L.append(table(["Track precision d", "Old tracks", "Of which matched", "Tolerance (°)"],
+                   [[d, f"{n:,}", f"{m['old_track_precision_decimals_matched'].get(d, 0):,}", f"{tols[d]:.3g}"]
+                    for d, n in m["old_track_precision_decimals"].items()]))
+    L.append("")
     L.append(table(["Result", "Tracks"], [
         ["Old tracks", f"{m['old_tracks']:,}"],
         ["**Matched 1:1**", f"**{m['matched_1to1']:,}**"],
-        ["  of which with the same identifier", f"{m['matched_same_id']:,}"],
+        ["  of which with the same identifier in both catalogues", f"{m['matched_same_id']:,}"],
         ["  of which the new track is in the catalogue (selected)", f"{m['matched_new_selected']:,}"],
         ["  of which the genesis region label is the same", f"{m['matched_region_equal']:,}"],
         ["Unmatched (stay unmatched)", f"{m['unmatched']:,}"],
         ["Ambiguous (not resolved)", f"{m['ambiguous']:,}"],
     ]))
     if m["unmatched_reasons"]:
-        L.append("\nWhy unmatched (diagnostic only, never used to link):\n")
+        L.append("\nWhy unmatched (diagnostic only, never used to link; for each unmatched old track, every "
+                 "new track is scored by how many of the old points it reproduces within the tolerance):\n")
         L.append(table(["Reason", "Tracks"], [[k, v] for k, v in m["unmatched_reasons"].items()]))
+        ln, lm = m["unmatched_no_point_track_length"], m["matched_track_length"]
+        nn = m["unmatched_no_point_nearest_new_point_deg"]
+        L.append(f"\nOld tracks with no point in the new database are short (points: min {ln['0.0']:.0f}, "
+                 f"median {ln['0.5']:.0f}, max {ln['1.0']:.0f}; matched tracks: min {lm['0.0']:.0f}, median "
+                 f"{lm['0.5']:.0f}, max {lm['1.0']:.0f}), and at the same timestamps the nearest point of any new "
+                 f"track is {nn['0.0']:.1f}° away at least (10th percentile {nn['0.1']:.1f}°, median "
+                 f"{nn['0.5']:.1f}°): they are cyclones absent from V4, not slightly different versions of V4 "
+                 "tracks. Their identifiers follow a different numbering than V4's (see below).\n")
     if m["old_tracks_per_genesis_year_unmatched"]:
         L.append("\nUnmatched old tracks per genesis year: "
                  + ", ".join(f"{k}: {v}" for k, v in m["old_tracks_per_genesis_year_unmatched"].items()) + ".\n")
@@ -304,6 +324,12 @@ def main() -> int:
              f"old track reproduces the old `region` label for {rg['agree']:,} of {m['old_tracks']:,} old tracks "
              f"({rg['disagree']} differ" + (f": {', '.join(map(str, rg['disagree_ids']))}" if rg["disagree"] else "")
              + "). Old label counts: " + ", ".join(f"{k} {v:,}" for k, v in m["old_region_counts"].items()) + ".\n")
+    mp = pairs[pairs["status"] == "matched"]
+    same_year = int((mp["old_track_id"] // 10000 == mp["new_track_id"] // 10000).sum())
+    L.append(f"\n**Identifiers:** the two catalogues number tracks differently. Of the {len(mp):,} matched pairs, "
+             f"{m['matched_same_id']:,} have the same identifier and {same_year:,} the same year prefix "
+             "(`YYYY`); the running number differs. Old and new identifiers must therefore never be compared "
+             "directly: `old_to_new_ids.csv` is the only link.\n")
     L.append(f"\nFull table: `data/processed/old_to_new_ids.csv` on Swell ({len(pairs):,} rows).\n")
 
     Path(args.report).write_text("\n".join(L) + "\n")
