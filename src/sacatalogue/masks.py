@@ -18,9 +18,19 @@ from shapely.ops import unary_union
 
 
 def normalise_lon(lon):
-    """Map longitudes to the half-open interval [-180, 180)."""
+    """Map longitudes to the half-open interval [-180, 180).
+
+    Values already in [-180, 180) are returned unchanged (bit for bit), and values in
+    [180, 360) become ``lon - 360``, which is exact in floating point. So the
+    normalisation is idempotent and never perturbs the source's stored digits; any
+    other value falls back to the modulo formula.
+    """
     lon = np.asarray(lon, dtype=float)
-    return ((lon + 180.0) % 360.0) - 180.0
+    out = np.where((lon >= 180.0) & (lon < 360.0), lon - 360.0, lon)
+    other = (out < -180.0) | (out >= 180.0)
+    if np.any(other):
+        out = np.where(other, ((out + 180.0) % 360.0) - 180.0, out)
+    return out
 
 
 def _load_geojson(path: Path):

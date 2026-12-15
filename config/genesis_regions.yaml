@@ -1,0 +1,30 @@
+# Genesis regions (cyclogenesis hotspots) used to label each cyclone's genesis point.
+#
+# NOT a new definition: these boxes are copied verbatim from the code that built the
+# old monitor catalogue, so the label means exactly what it meant there:
+#   repository : https://github.com/daniloceano/energetic_patterns_cyclones_south_atlantic
+#   file       : src_compute_energetics/select_tracks.py  (constant REGIONS)
+#   commit     : 88ee7f6964f6ed02303def34cde1da9da88d3ddb (2024-04-25, last change to the file)
+# Hotspots after Gramcianinov, Hodges & Camargo (2019), Clim. Dyn. 53, 4115-4140,
+# doi:10.1007/s00382-019-04778-7; used in de Souza et al. (2024, 2025).
+#
+# Rule (same as the old code, function is_first_step_in_region): a cyclone gets the
+# label of the box that contains its FIRST track point, bounds inclusive, longitude in
+# -180..180. A first point in no box gets no label (null). The old monitor catalogue
+# kept only ARG, LA-PLATA and SE-BR; the other four boxes are part of the same REGIONS
+# constant and are applied here too (whether the site shows them is a later decision).
+version: 1
+source:
+  repository: https://github.com/daniloceano/energetic_patterns_cyclones_south_atlantic
+  file: src_compute_energetics/select_tracks.py
+  commit: 88ee7f6964f6ed02303def34cde1da9da88d3ddb
+  reference_doi: 10.1007/s00382-019-04778-7
+# [lon_min, lat_min, lon_max, lat_max], degrees, exactly as in REGIONS
+regions:
+  SE-BR: [-52, -38, -37, -23]
+  LA-PLATA: [-69, -38, -52, -23]
+  ARG: [-70, -55, -50, -39]
+  SE-SAO: [-15, -55, 30, -37]
+  SA-NAM: [8, -33, 20, -21]
+  AT-PEN: [-65, -69, -44, -58]
+  WEDDELL: [-65, -85, -10, -72]
