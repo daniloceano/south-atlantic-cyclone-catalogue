@@ -208,6 +208,8 @@ def main() -> int:
         ["Genesis years (read)", f"{c['years_read'][0]}–{c['years_read'][1]}"],
         ["Genesis years (selected)", f"{c['years_selected'][0]}–{c['years_selected'][1]}"],
         ["Time range of all points", f"{c['time_range_points'][0]} – {c['time_range_points'][1]} UTC"],
+        ["Points per track read (min / median / max)",
+         " / ".join(f"{c['points_per_track_read'][k]:.0f}" for k in ("min", "50%", "max"))],
         ["Time step inside tracks (h: count)", ", ".join(f"{k}: {v:,}" for k, v in c["time_step_hours"].items())],
         ["Latitude range read", f"{c['lat_range_read'][0]:.2f} to {c['lat_range_read'][1]:.2f}"],
         ["Source longitude range read (0..360)", f"{c['lon_source_range_read'][0]:.2f} to {c['lon_source_range_read'][1]:.2f}"],

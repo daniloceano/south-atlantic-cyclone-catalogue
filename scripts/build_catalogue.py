@@ -172,6 +172,8 @@ def main() -> int:
         "time_step_hours": {str(k): int(v) for k, v in
                             (points.groupby("track_id")["time"].diff().dropna() / pd.Timedelta(hours=1))
                             .value_counts().sort_index().items()},
+        "points_per_track_read": {k: float(v) for k, v in
+                                  points.groupby("track_id").size().describe()[["min", "50%", "max"]].items()},
         "lat_range_read": [float(points["lat"].min()), float(points["lat"].max())],
         "lon_source_range_read": [float(points["lon_source"].min()), float(points["lon_source"].max())],
         "vor42_range_read": [float(points["vor42"].min()), float(points["vor42"].max())],
