@@ -101,7 +101,7 @@ a file holds the tracks that start in its month.
 |---|---|---|
 | 1 | `track_id` | Track id `YYYYXXXX`, as in V4. Kept unchanged. |
 | 2 | `frame` | Time-step number of the tracking run. Measured: date (column 3) = file month start + (`frame` − 1) h for every point. |
-| 3 | `time` / `time_source` | Date, UTC (see the month-wrap repair below). |
+| 3 | `time` / `time_source` | Date, UTC (see the month-wrap repair and the per-file time-offset correction below). |
 | 4 | `lon_source` → `lon` | Longitude of the vorticity centre, 0..360 (normalised to −180..180 as for V4). |
 | 5 | `lat` | Latitude of the vorticity centre. |
 | 6 | `vor42` | T42 850 hPa relative vorticity, same convention and range as V4 (values of tracks present in both versions are identical). |
@@ -135,16 +135,40 @@ repaired tracks against V4. This is the catalogue's reading of an undocumented d
 to be confirmed with the author; filtering on `has_repaired_time` removes the affected
 tracks.
 
-### Known problem, not repaired: dates shifted by a constant offset in 85 files
+### Per-file time-offset correction (decision of 2026-12-16)
 
 In 85 files of 2001–2019 (5,027 tracks) **every** track equals a V4 track — same
-positions and T42 vorticity, exactly — but all its dates are **earlier** than V4's by a
-constant number of hours per file (1 to 42 h). The update's `wind10`, sampled by TRACK at
-the real time of each step, agrees with the old monitor's ERA5 winds (computed at V4's
-times) only when aligned on V4's dates, which indicates that the dates written in these
-files are early. The catalogue keeps them **as written**: repairing them is a
-scientific decision, to be taken with the author. Evidence and the list of files:
-[`build-report.md`](build-report.md) § 6.
+positions and T42 vorticity, exactly, unique partner — but all its dates are **earlier**
+than V4's by a constant number of hours per file (1 to 42 h; e.g.
+`ff_cyc_ExSAt_era5_200105_mslp_10spd.csv` by 2 h). The update's `wind10`, sampled by
+TRACK at the real time of each step, agrees with the old monitor's ERA5 winds (computed
+at V4's times) only when aligned on V4's dates (mean |Δwind10| 0.43 m s⁻¹ against
+1.47 m s⁻¹ on the dates as written; 0.46 m s⁻¹ for unshifted tracks), so the dates
+written in these files are early.
+
+**Decision (D. Couto de Souza, 2026-12-16):** correct those dates by the offset measured
+against V4. C. B. Gramcianinov was informed; the decision is revisited if she brings new
+information. Implementation, visible and reversible:
+
+- `scripts/measure_time_offsets.py` reads V4 and the update (month-wrap repair applied,
+  no offset correction) and writes
+  [`config/time_offsets_update_2026-12-16.yaml`](../config/time_offsets_update_2026-12-16.yaml):
+  file name → `offset_hours` (V4 − update) and `tracks`. A file is listed **only if 100 %
+  of its tracks** equal a V4 track at times shifted by that one offset; files with mixed
+  offsets or partial matches would be reported and not listed (there are none).
+- The reader (`read_gramcianinov(..., fmt="update", time_offsets=...)`), **after** the
+  month-wrap repair, adds the offset to `time` for every point of a listed file; keeps
+  the date as written in `time_source`; flags the points `time_shifted` (bool) with the
+  offset in `time_offset_hours` (int, 0 elsewhere), and the tracks `has_shifted_time` in
+  `catalogue_cyclones.parquet`. Files not listed are untouched.
+- `scripts/build_catalogue.py` uses that file by default for `--format update`;
+  `--time-offsets none` builds without the correction. The build before the correction is
+  kept on Swell in `data/processed/update_uncorrected/`.
+- Section 6 of [`build-report.md`](build-report.md) lists the files and offsets and checks
+  that every corrected track equals its V4 track, times included.
+
+So, for the updated database, `time = time_source` + whole months (if `time_repaired`)
++ `time_offset_hours` hours.
 
 ## Catalogue tables (`data/processed/`, built by `scripts/build_catalogue.py`)
 
@@ -153,12 +177,13 @@ scientific decision, to be taken with the author. Evidence and the list of files
 | Column | Type | Meaning |
 |---|---|---|
 | `track_id` | int64 | Source identifier, unchanged (`YYYYXXXX`). Unique in the ERA5 database (checked: each identifier occurs in one file only). |
-| `time` | datetime64 (UTC, naive) | As written in the source; for the updated database, after the month-wrap repair (above). |
+| `time` | datetime64 (UTC, naive) | As written in the source; for the updated database, after the month-wrap repair and the per-file time-offset correction (above). |
 | `lon` | float64 | Longitude, degrees east, −180..180: `lon_source − 360` when `lon_source ≥ 180`, else `lon_source` (exact in floating point). The only change to any value. |
 | `lat` | float64 | Latitude, degrees north (negative = south), unchanged. |
 | `vor42` | float64 | T42 850 hPa relative vorticity at the centre, **as in the source**: no change of units or sign. Units not stated in the README; TRACK writes it scaled by 1e-5 s⁻¹, and for these Southern Hemisphere cyclones the stored values are positive (magnitude; see the build report). |
 | `lon_source` | float64 | Longitude as stored in the source (0..360). |
-| `frame`, `time_source`, `time_repaired` | int64, datetime64, bool | Updated database only: column 2, the date as written, and whether `time` differs from it. |
+| `frame`, `time_source`, `time_repaired` | int64, datetime64, bool | Updated database only: column 2, the date as written, and whether the month-wrap repair moved the date. |
+| `time_shifted`, `time_offset_hours` | bool, int64 | Updated database only: whether the per-file time offset was added, and that offset in hours (0 when not shifted). |
 | `mslp_lon_source`, `mslp_lat_source`, `mslp`, `wind10_lon_source`, `wind10_lat_source`, `wind10` | float64 | Updated database only: columns 7–12, unchanged (meaning inferred, see above). |
 | `source_file`, `source_line` | str, int64 | Source file name and 1-based line number. |
 | `on_continent` | bool | Point over the South American continent ([selection.md](selection.md)). |
@@ -177,6 +202,7 @@ scientific decision, to be taken with the author. Evidence and the list of files
 | `first_time`, `last_time` | datetime64 | First and last time of the track. |
 | `lifetime_hours` | float | `last_time − first_time`, hours. |
 | `has_repaired_time` | bool | Updated database only: the track has month-wrap-repaired dates. |
+| `has_shifted_time` | bool | Updated database only: the track's dates were corrected by the per-file time offset. |
 | `source_file` | str | Monthly file holding the track. |
 
 ### `build_log.json`

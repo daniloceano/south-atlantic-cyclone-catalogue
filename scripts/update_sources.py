@@ -187,6 +187,9 @@ def fill_update(args) -> int:
             "tracks_dropped_by_reader": c["tracks_dropped"],
             "month_wrap_repaired_tracks_points": [c["month_wrap_repair"]["tracks_read"],
                                                   c["month_wrap_repair"]["points_read"]],
+            **({"time_offset_corrected_files_tracks_points": [
+                c["time_offset_correction"]["files"], c["time_offset_correction"]["tracks_read"],
+                c["time_offset_correction"]["points_read"]]} if "time_offset_correction" in c else {}),
             "added_fields_range": c["extra_fields_read"],
             "mslp_position_missing_points": c["mslp_position_missing_points_read"],
         },
@@ -196,6 +199,15 @@ def fill_update(args) -> int:
             "Month-wrap repair of the date: where the time-step number restarts at 1 inside a track, the date "
             "written is one month too early and is moved one month later (documented in docs/data-format.md and "
             "checked against V4 in docs/build-report.md section 6); the date as written is kept as time_source.",
+            *([f"Per-file time-offset correction (decision of D. Couto de Souza, 2026-12-16; C. B. Gramcianinov "
+               f"informed): after the month-wrap repair, the dates of the {oc['files']} files listed in "
+               f"{Path(oc['offsets_file']).relative_to(ROOT) if Path(oc['offsets_file']).is_relative_to(ROOT) else oc['offsets_file']} "
+               f"({oc['tracks_read']:,} tracks) are moved later by the file's offset (1 file, 1 offset; measured "
+               "against V4 by scripts/measure_time_offsets.py: every track of the file equals a V4 track, unique "
+               "partner, at times shifted by that constant offset; supported by the wind10 check). Date as "
+               "written kept as time_source; flags time_shifted / time_offset_hours (points), has_shifted_time "
+               "(tracks). Documented in docs/data-format.md, checked in docs/build-report.md section 6."]
+              if (oc := c.get("time_offset_correction")) and oc["files"] else []),
             *v4["transforms"][1:],
         ],
     }
