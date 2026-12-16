@@ -215,9 +215,21 @@ def comparison_section(x: dict) -> list:
             L.append(table(["File", "Tracks", "Identical to V4", "Shifted", "Offset (h)"],
                            [[f"`{f}`", d["tracks_in_file"], d["tracks_identical_to_v4"], d["shifted_tracks"], d["shift_h"]]
                             for f, d in ts["per_file"].items()]))
-        L.append("\n**Which version has the right times cannot be told from the files** (no README came with the "
-                 "update, and the old monitor catalogue followed V4's times). The catalogue keeps the update's dates "
-                 "as written (only the month-wrap repair is applied). To be confirmed with the author.\n")
+        wc = x.get("wind_check")
+        if wc:
+            L.append("\n**Which dates are right?** `scripts/diagnostics/check_time_offset_with_old_wind.py` compares "
+                     "the update's `wind10` (inferred: maximum 10 m wind near the centre, sampled by TRACK at the real "
+                     "time of each step) with the old monitor's ERA5 10 m wind maxima, computed at V4's times "
+                     f"(random sample of {wc['sample_per_group']} old tracks per group, seed {wc['seed']}; the two "
+                     "wind definitions differ, so only the size of the difference matters):\n")
+            L.append(table(["Tracks", "Alignment", "Sample tracks", "Points", "Mean |Δwind10| (m s⁻¹)"],
+                           [[r["group"], r["alignment"], r["tracks"], f"{r['points']:,}", r["mean_abs_diff_m_s"]]
+                            for r in wc["table"]]))
+            L.append("\nIf the shifted tracks agree as well as the unshifted ones only when aligned on V4's dates, "
+                     "the update's fields were sampled at V4's times and **the dates written in these files are "
+                     "early by the offset**.\n")
+        L.append("\n**The catalogue keeps the update's dates as written** (only the month-wrap repair is applied): "
+                 "changing them is a scientific decision, to be taken with the author.\n")
     return L
 
 
@@ -247,6 +259,9 @@ def main() -> int:
     raw_dir = FORMATS[fmt].folder_of(raw, log["inputs"]["reanalysis"], log["inputs"]["area"])
     cmp_path = proc / "compare_v4.json"
     cmp = json.loads(cmp_path.read_text()) if cmp_path.exists() else None
+    wc_path = proc / "time_offset_wind_check.json"
+    if cmp and wc_path.exists():
+        cmp["wind_check"] = json.loads(wc_path.read_text())
 
     # Independent recount from the tables themselves.
     assert len(cyc) == c["selected_tracks"] and len(pts) == c["selected_points"]
