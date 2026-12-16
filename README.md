@@ -1,8 +1,12 @@
 # South Atlantic Cyclone Catalogue
 
 A versioned, citable catalogue of the cyclones that matter for the South Atlantic,
-built from the ERA5 cyclone-track database of Gramcianinov et al. (2020,
-[10.17632/kwcvfr52hp.4](https://doi.org/10.17632/kwcvfr52hp.4)).
+built from the ERA5 cyclone-track database of Gramcianinov et al. Since 2026-12-16 the
+input is the **updated database** sent by C. B. Gramcianinov (to be published on Zenodo;
+DOI pending, see `metadata/sources.json` → `gramcianinov_tracks_update`); the earlier
+build used Mendeley Data V4 (2020,
+[10.17632/kwcvfr52hp.4](https://doi.org/10.17632/kwcvfr52hp.4)), which stays supported
+(`--format v4`).
 
 It is the data product behind the
 [South Atlantic Cyclone Monitor](https://master.iag.usp.br/monitor/)

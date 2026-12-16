@@ -454,6 +454,19 @@ def main() -> int:
              "(`YYYY`); the running number differs. Old and new identifiers must therefore never be compared "
              "directly: `old_to_new_ids.csv` is the only link.\n")
     L.append(f"\nFull table: `data/processed/old_to_new_ids.csv` on Swell ({len(pairs):,} rows).\n")
+    v4_pairs_path = proc / "v4" / "old_to_new_ids.csv"
+    if fmt == "update" and v4_pairs_path.exists():
+        v4p = pd.read_csv(v4_pairs_path)[["old_track_id", "status"]]
+        xt = v4p.merge(pairs[["old_track_id", "status"]], on="old_track_id", suffixes=("_v4", "_update"))
+        ct = pd.crosstab(xt["status_v4"], xt["status_update"])
+        L.append("\n**Old tracks against both versions** (same rule; V4 matching from `data/processed/v4/`):\n")
+        L.append(table(["Matched to V4 ↓ / to the update →", *ct.columns],
+                       [[i, *(f"{v:,}" for v in r)] for i, r in ct.iterrows()]))
+        lost = xt[(xt["status_v4"] == "matched") & (xt["status_update"] != "matched")]
+        gained = xt[(xt["status_v4"] != "matched") & (xt["status_update"] == "matched")]
+        fy = lambda d: ", ".join(f"{k}: {v}" for k, v in (d["old_track_id"] // 10000).value_counts().sort_index().items())
+        L.append(f"\nMatched to V4 but not to the update, per old-identifier year: {fy(lost) or 'none'}.\n")
+        L.append(f"\nMatched to the update but not to V4, per old-identifier year: {fy(gained) or 'none'}.\n")
 
     if cmp:
         L += comparison_section(cmp)
