@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Build the catalogue tables from the Gramcianinov et al. (2020) ERA5 tracks.
+"""Build the catalogue tables from the Gramcianinov et al. ERA5 tracks.
+
+Input (``--format``): ``update`` (default since 2026-12-16), the updated database sent by
+C. B. Gramcianinov (``data/raw/gramcianinov_update_2026-12-16``), or ``v4``, Mendeley
+Data V4 (``data/raw/gramcianinov_v4``). The selection rule is the same for both.
 
 Steps: read every ERA5 South Atlantic (``ExSAt``) monthly file and validate it
 (``sacatalogue.read_gramcianinov``) -> flag every point and select tracks with the
@@ -13,7 +17,8 @@ Outputs (in ``--out``):
   build_log.json              inputs (sha256), code commit, counts, dropped tracks, timing
 
 Usage (on Swell, from the repository root):
-  python scripts/build_catalogue.py --raw data/raw/gramcianinov_v4 --out data/processed
+  python scripts/build_catalogue.py --format update --out data/processed
+  python scripts/build_catalogue.py --format v4 --out data/processed/v4
 """
 
 from __future__ import annotations
@@ -37,9 +42,12 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from sacatalogue import __version__  # noqa: E402
 from sacatalogue.masks import Masks  # noqa: E402
-from sacatalogue.read_gramcianinov import read_gramcianinov, track_files  # noqa: E402
+from sacatalogue.read_gramcianinov import FORMATS, read_gramcianinov, track_files  # noqa: E402
 from sacatalogue.regions import boundary_cases, genesis_region  # noqa: E402
 from sacatalogue.select import flag_points, select_tracks  # noqa: E402
+
+
+DEFAULT_RAW = {"update": "data/raw/gramcianinov_update_2026-12-16", "v4": "data/raw/gramcianinov_v4"}
 
 
 def sha256_of(path: Path) -> str:
@@ -75,8 +83,10 @@ def check_manifest(raw: Path, files: list[Path], hashes: dict) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--raw", default=str(ROOT / "data" / "raw" / "gramcianinov_v4"),
-                    help="dataset folder (Mendeley Data layout)")
+    ap.add_argument("--format", choices=sorted(FORMATS), default="update",
+                    help="version of the track database (see module doc)")
+    ap.add_argument("--raw", default=None,
+                    help=f"dataset folder (default: {DEFAULT_RAW})")
     ap.add_argument("--source", default="ERA5")
     ap.add_argument("--area", default="ExSAt")
     ap.add_argument("--selection", default=str(ROOT / "config" / "selection.yaml"))
@@ -87,6 +97,9 @@ def main() -> int:
 
     t0 = time.perf_counter()
     timing = {}
+    if args.raw is None:
+        args.raw = str(ROOT / DEFAULT_RAW[args.format])
+    fmt = FORMATS[args.format]
     raw, out = Path(args.raw), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -96,13 +109,13 @@ def main() -> int:
     ne_files = [ne_dir / selection_cfg["natural_earth"]["land"],
                 ne_dir / selection_cfg["natural_earth"]["countries"]]
 
-    files = track_files(raw, args.source, args.area)
+    files = track_files(raw, args.source, args.area, fmt)
     hashes = {f.relative_to(raw).as_posix(): sha256_of(f) for f in files}
     manifest_check = check_manifest(raw, files, hashes)
     timing["hash_inputs_s"] = round(time.perf_counter() - t0, 2)
 
     t = time.perf_counter()
-    points, report = read_gramcianinov(raw, args.source, args.area, files=files)
+    points, report = read_gramcianinov(raw, args.source, args.area, files=files, fmt=fmt)
     timing["read_s"] = round(time.perf_counter() - t, 2)
 
     t = time.perf_counter()
@@ -126,13 +139,18 @@ def main() -> int:
     files_of = pts.groupby("track_id")["source_file"].first()
     cyc = cyc.join(span, on="track_id").join(files_of, on="track_id")
     cyc["lifetime_hours"] = (cyc["last_time"] - cyc["first_time"]) / pd.Timedelta(hours=1)
+    extra_cols = []
+    if "time_repaired" in pts:
+        cyc = cyc.join(pts.groupby("track_id")["time_repaired"].any().rename("has_repaired_time"),
+                       on="track_id")
+        extra_cols = ["has_repaired_time"]
     regions = regions_cfg["regions"]
     cyc["genesis_region"] = genesis_region(cyc["genesis_lon"], cyc["genesis_lat"], regions).to_numpy()
     edge = boundary_cases(cyc["genesis_lon"], cyc["genesis_lat"], regions)
     edge_ids = [int(cyc["track_id"].iloc[i]) for i in edge]
     cyc = cyc[["track_id", "genesis_time", "genesis_lon", "genesis_lat", "genesis_on_continent",
                "touches_south_atlantic", "genesis_region", "n_points", "n_points_south_atlantic",
-               "first_time", "last_time", "lifetime_hours", "source_file"]]
+               "first_time", "last_time", "lifetime_hours", *extra_cols, "source_file"]]
     cyc = cyc.sort_values("track_id").reset_index(drop=True)
     assert (cyc["genesis_time"] == cyc["first_time"]).all()
 
@@ -179,6 +197,17 @@ def main() -> int:
         "vor42_range_read": [float(points["vor42"].min()), float(points["vor42"].max())],
         "vor42_negative_points_read": int((points["vor42"] < 0).sum()),
     }
+    if "time_repaired" in points:
+        rep = points[points["time_repaired"]]
+        counts["month_wrap_repair"] = {
+            "tracks_read": int(rep["track_id"].nunique()), "points_read": int(len(rep)),
+            "tracks_selected": int(pts.loc[pts["time_repaired"], "track_id"].nunique()),
+            "points_selected": int(pts["time_repaired"].sum())}
+        counts["extra_fields_read"] = {
+            c: {"min": float(points[c].min()), "max": float(points[c].max())}
+            for c in ("mslp", "wind10", "mslp_lon_source", "mslp_lat_source",
+                      "wind10_lon_source", "wind10_lat_source")}
+        counts["mslp_position_missing_points_read"] = int((points["mslp_lon_source"] == -999).sum())
 
     log = {
         "built_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -191,7 +220,8 @@ def main() -> int:
                       "shapely": __import__("shapely").__version__},
         "arguments": vars(args),
         "inputs": {
-            "dataset": "Gramcianinov et al. (2020), Mendeley Data V4, doi:10.17632/kwcvfr52hp.4",
+            "dataset": fmt.dataset,
+            "format": fmt.name,
             "raw_folder": str(raw.resolve()),
             "reanalysis": args.source, "area": args.area,
             "manifest_check": manifest_check,

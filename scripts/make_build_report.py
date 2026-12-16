@@ -6,7 +6,9 @@ random sample of tracks point by point against the original text files, with a p
 independent of the reader (plain ``str.split`` and ``float``).
 
 Usage (on Swell, after the build and the matching):
-  python scripts/make_build_report.py --raw data/raw/gramcianinov_v4 --processed data/processed
+  python scripts/make_build_report.py --processed data/processed
+The raw folder and the format are taken from the build log. If ``compare_v4.json``
+(``scripts/compare_with_v4.py``) is in the processed folder, a comparison section is added.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from sacatalogue.masks import Masks  # noqa: E402
-from sacatalogue.read_gramcianinov import read_gramcianinov  # noqa: E402
+from sacatalogue.read_gramcianinov import FORMATS, read_gramcianinov  # noqa: E402
 
 SEED = 20261215          # fixed, so the sample is reproducible
 N_SELECTED, N_REJECTED = 5, 3
@@ -47,22 +49,39 @@ def raw_lines(path: Path, track_id: int):
     return out
 
 
-def compare(track_id: int, cat: pd.DataFrame, raw_dir: Path) -> dict:
+EXTRA = ["mslp_lon_source", "mslp_lat_source", "mslp", "wind10_lon_source", "wind10_lat_source", "wind10"]
+
+
+def compare(track_id: int, cat: pd.DataFrame, raw_dir: Path, fmt: str = "v4") -> dict:
+    """Compare one track of the catalogue with its source lines, field by field.
+
+    V4 lines: id, date, lon, lat, vor42. Update lines: id, frame, date, lon, lat, vor42,
+    six added fields. For the update, the date written must equal ``time_source``, and
+    ``time`` must equal it too unless the point is flagged ``time_repaired`` (then
+    ``time`` must be exactly one or more whole months later, see the reader).
+    """
     cat = cat.sort_values("source_line")
     path = raw_dir / cat["source_file"].iloc[0]
     lines = raw_lines(path, track_id)
     nums = [n for n, _ in lines]
     ok = len(lines) == len(cat)
-    max_lon_dev = 0.0
+    off = 1 if fmt == "update" else 0
     if ok:
         for (n, f), (_, r) in zip(lines, cat.iterrows()):
-            lon_src = float(f[2])
+            lon_src = float(f[2 + off])
             expected_lon = lon_src - 360.0 if lon_src >= 180.0 else lon_src
-            ok &= (n == r["source_line"] and int(f[0]) == r["track_id"]
-                   and pd.Timestamp(datetime.strptime(f[1], "%Y-%m-%d %H:%M:%S")) == r["time"]
+            written = pd.Timestamp(datetime.strptime(f[1 + off], "%Y-%m-%d %H:%M:%S"))
+            if fmt == "update":
+                t_ok = (written == r["time_source"] and int(f[1]) == r["frame"]
+                        and (r["time"] == written if not r["time_repaired"]
+                             else (r["time"] > written and r["time"].day == written.day
+                                   and r["time"].hour == written.hour)))
+                t_ok &= all(float(v) == r[c] for v, c in zip(f[6:12], EXTRA))
+            else:
+                t_ok = written == r["time"]
+            ok &= (n == r["source_line"] and int(f[0]) == r["track_id"] and t_ok
                    and lon_src == r["lon_source"] and expected_lon == r["lon"]
-                   and float(f[3]) == r["lat"] and float(f[4]) == r["vor42"])
-            max_lon_dev = max(max_lon_dev, abs(expected_lon - r["lon"]))
+                   and float(f[3 + off]) == r["lat"] and float(f[4 + off]) == r["vor42"])
     contiguous = nums == list(range(nums[0], nums[0] + len(nums))) if nums else False
     return {"track_id": track_id, "file": path.name,
             "lines": f"{nums[0]}–{nums[-1]}" if nums else "—", "contiguous": contiguous,
@@ -77,7 +96,7 @@ def fmt_point(r) -> str:
             f"(source {r['lon_source']:.6f}), lat {r['lat']:.6f}, vor42 {r['vor42']:.6f}")
 
 
-def genesis_map(cyc: pd.DataFrame, masks: Masks, ne_land: Path, path: Path) -> None:
+def genesis_map(cyc: pd.DataFrame, masks: Masks, ne_land: Path, path: Path, short: str = "V4") -> None:
     fig, ax = plt.subplots(figsize=(8.5, 7.5), dpi=110)
     land = json.loads(ne_land.read_text())["features"]
     for feat in land:
@@ -104,7 +123,7 @@ def genesis_map(cyc: pd.DataFrame, masks: Masks, ne_land: Path, path: Path) -> N
     ax.set_aspect("equal")
     ax.set_xlabel("longitude (°E)")
     ax.set_ylabel("latitude (°N)")
-    ax.set_title("Genesis points of the selected tracks (ERA5, Gramcianinov et al. 2020 V4)\n"
+    ax.set_title(f"Genesis points of the selected tracks (ERA5, Gramcianinov et al., {short})\n"
                  "black line: South Atlantic mask of the selection rule", fontsize=9)
     leg = ax.legend(loc="lower left", markerscale=6, fontsize=8, title="criterion", title_fontsize=8)
     for h in leg.legend_handles:
@@ -116,6 +135,72 @@ def genesis_map(cyc: pd.DataFrame, masks: Masks, ne_land: Path, path: Path) -> N
     plt.close(fig)
 
 
+def comparison_section(x: dict) -> list:
+    """Section 6: the updated database against Mendeley Data V4 (from compare_v4.json)."""
+    v4, up, ids, same, cont, mw = x["v4"], x["update"], x["ids"], x["same_id"], x["content"], x["month_wrap"]
+    L = ["\n## 6. Comparison with Mendeley Data V4\n",
+         "Generated by `scripts/compare_with_v4.py` (both versions read with the same reader; nothing in V4 is "
+         "changed). \"Identical\" means the same timestamps and exactly the same source longitude, latitude and T42 "
+         "vorticity at every point.\n",
+         "### Files and format\n"]
+    lv, lu = v4["layout"], up["layout"]
+    L.append(table(["", "V4 (Mendeley Data)", "Update (received 2026-12-16)"], [
+        ["Raw folder (Swell)", f"`{v4['raw']}`", f"`{up['raw']}`"],
+        ["ERA5 South Atlantic folder", f"`{lv['folder']}/`", f"`{lu['folder']}/`"],
+        ["Monthly files", lv["files"], lu["files"]],
+        ["File names", f"`{lv['first_file']}` … `{lv['last_file']}`", f"`{lu['first_file']}` … `{lu['last_file']}`"],
+        ["Columns per line", lv["columns"], lu["columns"]],
+        ["First line", f"`{lv['first_line']}`", f"`{lu['first_line']}`"],
+        ["README", ", ".join(f"`{r}`" for r in lv["readme"]) or "none", ", ".join(f"`{r}`" for r in lu["readme"]) or "none"],
+        ["Other files in the folder", lv["other_files"], lu["other_files"]],
+    ]))
+    L.append("\nThe update adds a second column (`frame`, the time-step number) and six fields after the vorticity "
+             "(inferred: position and value of the MSLP minimum, hPa, position −999 when none; position and value of "
+             "the maximum 10 m wind speed, m s⁻¹, on the 0.25° grid). Its files cover one more year.\n")
+    L.append("\n### Period and counts\n")
+    L.append(table(["", "V4", "Update"], [
+        ["Time range of the points (UTC)", " – ".join(v4["time_range"]), " – ".join(up["time_range"])],
+        ["Genesis years", "–".join(map(str, v4["genesis_years"])), "–".join(map(str, up["genesis_years"]))],
+        ["ERA5 ExSAt tracks", f"{v4['tracks']:,}", f"{up['tracks']:,}"],
+        ["Points", f"{v4['points']:,}", f"{up['points']:,}"],
+        ["Tracks dropped by the reader", v4["dropped_by_reader"], up["dropped_by_reader"]],
+    ] + ([[f"Catalogue: selected tracks", f"{x['builds']['v4']['selected_tracks']:,}",
+           f"{x['builds']['update']['selected_tracks']:,}"]] if {"v4", "update"} <= set(x["builds"]) else [])))
+    years = sorted(set(map(int, v4["per_year"])) | set(map(int, up["per_year"])))
+    L.append("\nTracks per genesis year:\n")
+    L.append(table(["Year", "V4", "Update", "Update − V4"],
+                   [[y, v4["per_year"].get(str(y), v4["per_year"].get(y, 0)), up["per_year"].get(str(y), up["per_year"].get(y, 0)),
+                     up["per_year"].get(str(y), up["per_year"].get(y, 0)) - v4["per_year"].get(str(y), v4["per_year"].get(y, 0))]
+                    for y in years]))
+    L.append("\n### Identifiers and identical tracks\n")
+    L.append(table(["Quantity", "Tracks"], [
+        ["Identifiers in both versions", f"{ids['common']:,}"],
+        ["  of which the two tracks are identical", f"{same['identical']:,}"],
+        ["  of which they differ", f"{same['not_identical']:,}"],
+        *[[f"    {k}", f"{v:,}"] for k, v in same["how_they_differ"].items()],
+        ["Identifiers only in V4", f"{ids['only_v4']:,}"],
+        ["Identifiers only in the update", f"{ids['only_update']:,}"],
+        ["Update tracks with an identical V4 track (any identifier)", f"{cont['update_tracks_with_identical_v4_track']:,}"],
+        ["  of which under the same identifier", f"{cont['of_which_same_id']:,}"],
+        ["Update tracks with the same timestamps and positions in V4 (vor42 ignored)",
+         f"{cont['update_tracks_with_same_positions_in_v4_ignoring_vor42']:,}"],
+        ["Update tracks without an identical V4 track", f"{cont['update_tracks_without_identical_v4_track']:,}"],
+        ["  of which with genesis after V4's last time", f"{cont['of_which_genesis_after_v4_end']:,}"],
+        ["V4 tracks without an identical update track", f"{cont['v4_tracks_without_identical_update_track']:,}"],
+    ]))
+    L.append("\n### Month-wrap repair checked against V4\n")
+    L.append(table(["Quantity", "Tracks"], [
+        ["Update tracks with repaired dates", f"{mw['repaired_tracks']:,}"],
+        ["  of which ending within V4's period", f"{mw['repaired_tracks_ending_within_v4_period']:,}"],
+        ["  identical to a V4 track **with the repaired dates**", f"{mw['with_identical_v4_track_using_repaired_dates']:,}"],
+        ["  same timestamps and positions as a V4 track with the repaired dates (vor42 ignored)",
+         f"{mw['with_identical_v4_track_positions_only_repaired_dates']:,}"],
+        ["  identical to a V4 track with the dates as written", f"{mw['with_identical_v4_track_using_dates_as_written']:,}"],
+        ["Tracks not repaired with an identical V4 track (for comparison)", f"{mw['not_repaired_tracks_with_identical_v4_track']:,}"],
+    ]))
+    return L
+
+
 def table(header, rows) -> str:
     out = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
@@ -124,20 +209,24 @@ def table(header, rows) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--raw", default=str(ROOT / "data" / "raw" / "gramcianinov_v4"))
+    ap.add_argument("--raw", default=None, help="dataset folder (default: from the build log)")
     ap.add_argument("--processed", default=str(ROOT / "data" / "processed"))
     ap.add_argument("--report", default=str(ROOT / "docs" / "build-report.md"))
     ap.add_argument("--figure", default=str(ROOT / "docs" / "figures" / "genesis_map.png"))
     args = ap.parse_args()
-    proc, raw = Path(args.processed), Path(args.raw)
+    proc = Path(args.processed)
 
     log = json.loads((proc / "build_log.json").read_text())
+    raw = Path(args.raw or log["inputs"]["raw_folder"])
+    fmt = log["inputs"].get("format", "v4")
     c = log["counts"]
     pts = pd.read_parquet(proc / "catalogue_points.parquet")
     cyc = pd.read_parquet(proc / "catalogue_cyclones.parquet")
     match = json.loads((proc / "match_summary.json").read_text())
     pairs = pd.read_csv(proc / "old_to_new_ids.csv")
-    raw_dir = raw / log["inputs"]["reanalysis"] / log["inputs"]["area"]
+    raw_dir = FORMATS[fmt].folder_of(raw, log["inputs"]["reanalysis"], log["inputs"]["area"])
+    cmp_path = proc / "compare_v4.json"
+    cmp = json.loads(cmp_path.read_text()) if cmp_path.exists() else None
 
     # Independent recount from the tables themselves.
     assert len(cyc) == c["selected_tracks"] and len(pts) == c["selected_points"]
@@ -146,19 +235,25 @@ def main() -> int:
 
     # ---- samples ---------------------------------------------------------------------
     rng = np.random.default_rng(SEED)
-    all_points, _ = read_gramcianinov(raw, log["inputs"]["reanalysis"], log["inputs"]["area"])
+    all_points, _ = read_gramcianinov(raw, log["inputs"]["reanalysis"], log["inputs"]["area"], fmt=fmt)
     rejected_ids = np.setdiff1d(all_points["track_id"].unique(), cyc["track_id"].to_numpy())
     sel_sample = sorted(rng.choice(cyc["track_id"].to_numpy(), N_SELECTED, replace=False).tolist())
     rej_sample = sorted(rng.choice(rejected_ids, N_REJECTED, replace=False).tolist())
-    samples = [("selected", compare(t, pts[pts["track_id"] == t], raw_dir)) for t in sel_sample]
-    samples += [("rejected", compare(t, all_points[all_points["track_id"] == t], raw_dir)) for t in rej_sample]
+    samples = [("selected", compare(t, pts[pts["track_id"] == t], raw_dir, fmt)) for t in sel_sample]
+    samples += [("rejected", compare(t, all_points[all_points["track_id"] == t], raw_dir, fmt)) for t in rej_sample]
+    if fmt == "update" and pts["time_repaired"].any():
+        # One more, chosen on purpose: a selected track with month-wrap-repaired dates.
+        rep_ids = np.sort(pts.loc[pts["time_repaired"], "track_id"].unique())
+        t = int(rng.choice(rep_ids))
+        samples.append(("selected, repaired dates (chosen)", compare(t, pts[pts["track_id"] == t], raw_dir, fmt)))
 
     # ---- map -------------------------------------------------------------------------
     sel_cfg = yaml.safe_load((ROOT / "config" / "selection.yaml").read_text())
     ne_dir = Path(log["arguments"]["natural_earth"])
     masks = Masks.from_config(sel_cfg, ne_dir)
     fig_path = Path(args.figure)
-    genesis_map(cyc, masks, ne_dir / sel_cfg["natural_earth"]["land"], fig_path)
+    short = "updated database (2026-12-16)" if fmt == "update" else "V4"
+    genesis_map(cyc, masks, ne_dir / sel_cfg["natural_earth"]["land"], fig_path, short)
     fig_kb = fig_path.stat().st_size / 1024
 
     # ---- report ----------------------------------------------------------------------
@@ -178,7 +273,7 @@ def main() -> int:
 
     code = log["code"]
     L = []
-    L.append("# Build report — catalogue from Gramcianinov et al. (2020) V4, ERA5\n")
+    L.append(f"# Build report — catalogue from the Gramcianinov et al. ERA5 tracks, {short}\n")
     L.append("Generated by `scripts/make_build_report.py` from the outputs of "
              "`scripts/build_catalogue.py` and `scripts/match_old_catalogue.py`. "
              "Every number below is measured from the data; none is typed by hand.\n")
@@ -190,6 +285,7 @@ def main() -> int:
                   f"{c['files']} monthly files"],
         ["Raw folder", f"`{log['inputs']['raw_folder']}`"],
         ["Input check", log["inputs"]["manifest_check"]],
+        ["Reader format", f"`{fmt}`"],
         ["Outputs", ", ".join(f"`{k}` ({v['bytes'] / 1e6:.1f} MB, sha256 `{v['sha256'][:12]}…`)"
                               for k, v in log["outputs"].items())],
         ["Timing", f"{log['timing_s']['total_s']:.0f} s"],
@@ -215,7 +311,15 @@ def main() -> int:
         ["Source longitude range read (0..360)", f"{c['lon_source_range_read'][0]:.2f} to {c['lon_source_range_read'][1]:.2f}"],
         ["T42 vorticity range read (source units)", f"{c['vor42_range_read'][0]:.3f} to {c['vor42_range_read'][1]:.3f} "
                                                     f"({c['vor42_negative_points_read']} negative values)"],
-    ]))
+    ] + ([
+        ["Month-wrap repair: tracks / points read", f"{c['month_wrap_repair']['tracks_read']:,} / "
+                                                     f"{c['month_wrap_repair']['points_read']:,}"],
+        ["Month-wrap repair: tracks / points selected", f"{c['month_wrap_repair']['tracks_selected']:,} / "
+                                                         f"{c['month_wrap_repair']['points_selected']:,}"],
+        ["Added fields read (min to max; inferred meaning)",
+         "; ".join(f"`{k}` {v['min']:g} to {v['max']:g}" for k, v in c["extra_fields_read"].items())],
+        ["Points with MSLP-minimum position = −999", f"{c['mslp_position_missing_points_read']:,}"],
+    ] if "month_wrap_repair" in c else [])))
     L.append("\n### Genesis region of the selected tracks\n")
     L.append("Boxes copied from the code that built the old monitor catalogue "
              "(`config/genesis_regions.yaml`; see section 5 for the check that they reproduce the old labels). "
@@ -237,7 +341,24 @@ def main() -> int:
         L.append(table(["track_id", "Reason"], [[k, v] for k, v in rr["tracks_dropped"].items()]))
     else:
         L.append("**None.** Checked: missing values, longitude outside 0..360, latitude outside −90..90, "
-                 "duplicated timestamps within a track, identifier present in more than one file.")
+                 "duplicated timestamps within a track, identifier present in more than one file"
+                 + (", time step not exactly 1 h in file order after the month-wrap repair." if fmt == "update" else "."))
+    if fmt == "update":
+        mw = c["month_wrap_repair"]
+        L.append("\n### Month-wrap repair of the dates (updated database only)\n")
+        L.append("In every file of the updated database the date written equals *file month start + (frame − 1) h*, "
+                 "where `frame` is the second column (checked by the reader for every point; it stops with an error "
+                 "otherwise). In some files the frame of a track that continues into the next month restarts at 1 "
+                 "after the last hour of the month, so the date written jumps back to the first hours of the **same** "
+                 "month while the position continues smoothly (e.g. track 19790098: frame 672 at 1979-02-28 23 UTC, "
+                 "then frame 1 written as 1979-02-01 00 UTC). Read in file order, each restart means one month later: "
+                 "`time` = file month start + *k* months + (frame − 1) h, *k* = restarts so far in the track. "
+                 "The date as written is kept in `time_source`; `time_repaired` marks the changed points, "
+                 "`has_repaired_time` the tracks. After the repair every step is exactly 1 h. "
+                 f"Affected: {mw['tracks_read']:,} tracks ({mw['points_read']:,} points) read, "
+                 f"{mw['tracks_selected']:,} tracks selected. Section 6 checks the repaired dates against V4. "
+                 "**This repair is the catalogue's reading of an undocumented defect; it must be confirmed with the "
+                 "author** (to remove it, filter `has_repaired_time`).\n")
     L.append("\nReader notes: " + ("; ".join(rr["notes"]) if rr["notes"] else "none") + ".\n")
 
     L.append("\n## 3. Samples compared point by point with the original files\n")
@@ -308,8 +429,8 @@ def main() -> int:
                  f"median {ln['0.5']:.0f}, max {ln['1.0']:.0f}; matched tracks: min {lm['0.0']:.0f}, median "
                  f"{lm['0.5']:.0f}, max {lm['1.0']:.0f}), and at the same timestamps the nearest point of any new "
                  f"track is {nn['0.0']:.1f}° away at least (10th percentile {nn['0.1']:.1f}°, median "
-                 f"{nn['0.5']:.1f}°): they are cyclones absent from V4, not slightly different versions of V4 "
-                 "tracks. Their identifiers follow a different numbering than V4's (see below).\n")
+                 f"{nn['0.5']:.1f}°): they are cyclones absent from the new database, not slightly different "
+                 "versions of its tracks.\n")
     if m["old_tracks_per_genesis_year_unmatched"]:
         L.append("\nUnmatched old tracks per genesis year: "
                  + ", ".join(f"{k}: {v}" for k, v in m["old_tracks_per_genesis_year_unmatched"].items()) + ".\n")
@@ -333,6 +454,9 @@ def main() -> int:
              "(`YYYY`); the running number differs. Old and new identifiers must therefore never be compared "
              "directly: `old_to_new_ids.csv` is the only link.\n")
     L.append(f"\nFull table: `data/processed/old_to_new_ids.csv` on Swell ({len(pairs):,} rows).\n")
+
+    if cmp:
+        L += comparison_section(cmp)
 
     Path(args.report).write_text("\n".join(L) + "\n")
     print(f"wrote {args.report} and {fig_path} ({fig_kb:.0f} KB)")
