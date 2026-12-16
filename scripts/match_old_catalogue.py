@@ -26,6 +26,9 @@ Usage (on Swell):
       --old /home/danilocs/backups/cyclone_monitor/2026-12-15_mac_data/data/raw/tracks_SAt_source.csv \\
       --format update --raw data/raw/gramcianinov_update_2026-12-16 --out data/processed
 (``--format v4 --raw data/raw/gramcianinov_v4`` for the Mendeley Data V4 build.)
+For ``--format update`` the per-file time offsets are those the build used
+(``arguments.time_offsets`` of ``<out>/build_log.json``), unless ``--time-offsets`` is given
+(``none`` = no offset correction).
 """
 
 from __future__ import annotations
@@ -118,6 +121,8 @@ def main() -> int:
     ap.add_argument("--catalogue", default=None,
                     help="catalogue_cyclones.parquet (default: <out>/catalogue_cyclones.parquet)")
     ap.add_argument("--regions", default=str(ROOT / "config" / "genesis_regions.yaml"))
+    ap.add_argument("--time-offsets", default=None,
+                    help="update format: per-file time offsets (default: the build's, from build_log.json)")
     ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
     args = ap.parse_args()
     out = Path(args.out)
@@ -149,7 +154,12 @@ def main() -> int:
     # ---- new database (all ERA5 tracks) ---------------------------------------------
     raw = args.raw or str(ROOT / "data" / "raw" / {"update": "gramcianinov_update_2026-12-16",
                                                     "v4": "gramcianinov_v4"}[args.format])
-    new_points, _ = read_gramcianinov(raw, args.source, args.area, fmt=args.format)
+    if args.time_offsets is None and (out / "build_log.json").exists():
+        args.time_offsets = json.loads((out / "build_log.json").read_text())["arguments"].get("time_offsets")
+    if args.time_offsets in ("none", "") or args.format != "update":
+        args.time_offsets = None
+    new_points, _ = read_gramcianinov(raw, args.source, args.area, fmt=args.format,
+                                      time_offsets=args.time_offsets)
     new_tracks = by_track(new_points)
     cat_path = Path(args.catalogue) if args.catalogue else out / "catalogue_cyclones.parquet"
     cat = pd.read_parquet(cat_path)

@@ -6,7 +6,9 @@ C. B. Gramcianinov (``data/raw/gramcianinov_update_2026-12-16``), or ``v4``, Men
 Data V4 (``data/raw/gramcianinov_v4``). The selection rule is the same for both.
 
 Steps: read every ERA5 South Atlantic (``ExSAt``) monthly file and validate it
-(``sacatalogue.read_gramcianinov``) -> flag every point and select tracks with the
+(``sacatalogue.read_gramcianinov``; for ``update``: month-wrap repair, then the per-file
+time offset of ``--time-offsets``, default ``config/time_offsets_update_2026-12-16.yaml``,
+decision of 2026-12-16) -> flag every point and select tracks with the
 rule of ``config/selection.yaml`` (``sacatalogue.select``) -> label the genesis region
 (``config/genesis_regions.yaml``) -> write the tables and a JSON build log.
 
@@ -48,6 +50,7 @@ from sacatalogue.select import flag_points, select_tracks  # noqa: E402
 
 
 DEFAULT_RAW = {"update": "data/raw/gramcianinov_update_2026-12-16", "v4": "data/raw/gramcianinov_v4"}
+DEFAULT_OFFSETS = "config/time_offsets_update_2026-12-16.yaml"
 
 
 def sha256_of(path: Path) -> str:
@@ -92,6 +95,9 @@ def main() -> int:
     ap.add_argument("--selection", default=str(ROOT / "config" / "selection.yaml"))
     ap.add_argument("--regions", default=str(ROOT / "config" / "genesis_regions.yaml"))
     ap.add_argument("--natural-earth", default=str(ROOT / "data" / "external" / "natural_earth"))
+    ap.add_argument("--time-offsets", default=None,
+                    help=f"per-file time offsets for --format update (default: {DEFAULT_OFFSETS}; "
+                         "'none' = no offset correction)")
     ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
     args = ap.parse_args()
 
@@ -100,6 +106,10 @@ def main() -> int:
     if args.raw is None:
         args.raw = str(ROOT / DEFAULT_RAW[args.format])
     fmt = FORMATS[args.format]
+    if args.format == "update" and args.time_offsets is None:
+        args.time_offsets = str(ROOT / DEFAULT_OFFSETS)
+    if args.time_offsets in ("none", "") or args.format != "update":
+        args.time_offsets = None
     raw, out = Path(args.raw), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -115,7 +125,8 @@ def main() -> int:
     timing["hash_inputs_s"] = round(time.perf_counter() - t0, 2)
 
     t = time.perf_counter()
-    points, report = read_gramcianinov(raw, args.source, args.area, files=files, fmt=fmt)
+    points, report = read_gramcianinov(raw, args.source, args.area, files=files, fmt=fmt,
+                                       time_offsets=args.time_offsets)
     timing["read_s"] = round(time.perf_counter() - t, 2)
 
     t = time.perf_counter()
@@ -143,7 +154,9 @@ def main() -> int:
     if "time_repaired" in pts:
         cyc = cyc.join(pts.groupby("track_id")["time_repaired"].any().rename("has_repaired_time"),
                        on="track_id")
-        extra_cols = ["has_repaired_time"]
+        cyc = cyc.join(pts.groupby("track_id")["time_shifted"].any().rename("has_shifted_time"),
+                       on="track_id")
+        extra_cols = ["has_repaired_time", "has_shifted_time"]
     regions = regions_cfg["regions"]
     cyc["genesis_region"] = genesis_region(cyc["genesis_lon"], cyc["genesis_lat"], regions).to_numpy()
     edge = boundary_cases(cyc["genesis_lon"], cyc["genesis_lat"], regions)
@@ -203,6 +216,16 @@ def main() -> int:
             "tracks_read": int(rep["track_id"].nunique()), "points_read": int(len(rep)),
             "tracks_selected": int(pts.loc[pts["time_repaired"], "track_id"].nunique()),
             "points_selected": int(pts["time_repaired"].sum())}
+        sh = points[points["time_shifted"]]
+        counts["time_offset_correction"] = {
+            "offsets_file": args.time_offsets,
+            "files": int(sh["source_file"].nunique()),
+            "tracks_read": int(sh["track_id"].nunique()), "points_read": int(len(sh)),
+            "tracks_selected": int(pts.loc[pts["time_shifted"], "track_id"].nunique()),
+            "points_selected": int(pts["time_shifted"].sum()),
+            "offset_hours_tracks_read": {str(k): int(v) for k, v in
+                                         sh.groupby("track_id")["time_offset_hours"].first()
+                                         .value_counts().sort_index().items()}}
         counts["extra_fields_read"] = {
             c: {"min": float(points[c].min()), "max": float(points[c].max())}
             for c in ("mslp", "wind10", "mslp_lon_source", "mslp_lat_source",
@@ -226,7 +249,8 @@ def main() -> int:
             "reanalysis": args.source, "area": args.area,
             "manifest_check": manifest_check,
             "track_files_sha256": hashes,
-            "config": {Path(p).name: sha256_of(Path(p)) for p in (args.selection, args.regions)},
+            "config": {Path(p).name: sha256_of(Path(p))
+                       for p in (args.selection, args.regions, args.time_offsets) if p},
             "natural_earth": {p.name: sha256_of(p) for p in ne_files},
         },
         "outputs": {p.name: {"sha256": sha256_of(p), "bytes": p.stat().st_size}

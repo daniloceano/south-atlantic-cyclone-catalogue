@@ -26,8 +26,9 @@ Output columns (one row per track point):
     the reader checks that each identifier occurs in a single file).
 ``time``
     Timestamp in UTC (timezone-naive ``datetime64[ns]``). As written in the file, except
-    for the documented month-wrap repair of the ``update`` files (see
-    :func:`repair_month_wrap`); the value as written is kept in ``time_source``.
+    for two documented corrections of the ``update`` files: the month-wrap repair (see
+    :func:`repair_month_wrap`) and, then, the per-file time offset measured against V4
+    (see :func:`apply_time_offsets`). The value as written is kept in ``time_source``.
 ``lon``
     Longitude in degrees east, normalised from 0..360 to -180..180 with
     :func:`sacatalogue.masks.normalise_lon` (exact: ``lon - 360`` for lon >= 180).
@@ -40,11 +41,13 @@ Output columns (one row per track point):
     cyclones).
 ``lon_source``
     Longitude exactly as stored in the source (0..360), kept for traceability.
-``frame``, ``time_source``, ``time_repaired``, ``mslp_lon_source``, ``mslp_lat_source``, ``mslp``, ``wind10_lon_source``, ``wind10_lat_source``, ``wind10``
+``frame``, ``time_source``, ``time_repaired``, ``time_shifted``, ``time_offset_hours``, ``mslp_lon_source``, ``mslp_lat_source``, ``mslp``, ``wind10_lon_source``, ``wind10_lat_source``, ``wind10``
     ``update`` files only. ``frame`` is the source's time-step number; ``time_source``
-    the date as written; ``time_repaired`` True where ``time`` differs from it. The
-    six added fields are stored exactly as in the source (no change of units, sign or
-    sentinel values).
+    the date as written; ``time_repaired`` True where the month-wrap repair moved the
+    date; ``time_shifted`` True where the per-file offset was added, and
+    ``time_offset_hours`` that offset (0 elsewhere). So ``time = time_source`` + whole
+    months (if ``time_repaired``) + ``time_offset_hours`` hours. The six added fields
+    are stored exactly as in the source (no change of units, sign or sentinel values).
 ``source_file``, ``source_line``
     File name and 1-based line number of the point in the source file.
 """
@@ -196,6 +199,56 @@ def repair_month_wrap(points: pd.DataFrame, report: "ReadReport") -> pd.DataFram
     return points
 
 
+def load_time_offsets(path) -> dict:
+    """Read a per-file time-offset table (``config/time_offsets_*.yaml``).
+
+    Returns ``{file name: offset in hours}``. The file is written by
+    ``scripts/measure_time_offsets.py``; its ``offsets`` mapping gives, for each listed
+    file, ``offset_hours`` (V4 - update, a whole number of hours) and ``tracks``.
+    """
+    import yaml
+
+    cfg = yaml.safe_load(Path(path).read_text())
+    out = {}
+    for name, d in (cfg.get("offsets") or {}).items():
+        h = d["offset_hours"]
+        if int(h) != h or h == 0:
+            raise ValueError(f"{path}: offset of {name} must be a non-zero whole number of hours, got {h}")
+        out[str(name)] = int(h)
+    return out
+
+
+def apply_time_offsets(points: pd.DataFrame, offsets: dict, report: "ReadReport") -> pd.DataFrame:
+    """Add the per-file time offset to the dates of the listed ``update`` files.
+
+    ``offsets`` maps a file name to a whole number of hours (V4 - update). It lists only
+    files in which **every** track equals a V4 track (same positions and T42 vorticity,
+    unique partner) at times shifted by the same constant offset; see
+    ``scripts/measure_time_offsets.py``, ``config/time_offsets_update_2026-12-16.yaml`` and
+    ``docs/data-format.md``. Applied after :func:`repair_month_wrap`: ``time`` becomes
+    ``time + offset``; ``time_source`` is unchanged; ``time_shifted`` and
+    ``time_offset_hours`` record the change. Files not listed are untouched.
+    """
+    points = points.copy()
+    hours = points["source_file"].map(offsets).fillna(0).astype("int64")
+    points["time_offset_hours"] = hours
+    points["time_shifted"] = hours != 0
+    points["time"] = points["time"] + pd.to_timedelta(hours, unit="h")
+    sh = points[points["time_shifted"]]
+    read_files = set(points["source_file"].unique())
+    report.shifted = {"files_listed": len(offsets),
+                      "files": int(sh["source_file"].nunique()),
+                      "tracks": int(sh["track_id"].nunique()),
+                      "points": int(len(sh)),
+                      "listed_not_read": sorted(set(offsets) - read_files)}
+    if len(sh):
+        report.notes.append(
+            f"per-file time offset: {report.shifted['points']} points of {report.shifted['tracks']} tracks in "
+            f"{report.shifted['files']} files moved later by the offset measured against V4; "
+            "original kept in time_source")
+    return points
+
+
 @dataclass
 class ReadReport:
     """What the reader found and what (if anything) it dropped."""
@@ -208,6 +261,7 @@ class ReadReport:
     fmt: str = "v4"
     repaired: dict = field(default_factory=dict)  # month-wrap repair (update format)
     not_hourly: list = field(default_factory=list)
+    shifted: dict = field(default_factory=dict)   # per-file time offset (update format)
 
     def as_dict(self) -> dict:
         d = {"files": self.files, "points_read": self.points_read,
@@ -216,6 +270,7 @@ class ReadReport:
              "notes": self.notes, "format": self.fmt}
         if self.fmt == "update":
             d["month_wrap_repair"] = self.repaired
+            d["time_offset_correction"] = self.shifted or None
         return d
 
 
@@ -256,12 +311,14 @@ def validate(points: pd.DataFrame, report: ReadReport) -> pd.DataFrame:
 
 
 def read_gramcianinov(root, source: str = "ERA5", area: str = "ExSAt",
-                      files=None, fmt="v4") -> tuple[pd.DataFrame, ReadReport]:
+                      files=None, fmt="v4", time_offsets=None) -> tuple[pd.DataFrame, ReadReport]:
     """Read all monthly files of one reanalysis/area into one validated table.
 
     ``fmt`` is ``"v4"`` (Mendeley Data V4) or ``"update"`` (database sent by the
-    author, 2026-12-16). Returns ``(points, report)``; ``points`` is sorted by
-    ``track_id`` and ``time``.
+    author, 2026-12-16). ``time_offsets`` (``update`` only) is ``None`` (no offset
+    correction), a ``{file name: hours}`` mapping or the path of an offsets YAML file
+    (see :func:`apply_time_offsets`). Returns ``(points, report)``; ``points`` is sorted
+    by ``track_id`` and ``time``.
     """
     f = format_of(fmt)
     files = list(files) if files is not None else track_files(root, source, area, f)
@@ -271,11 +328,19 @@ def read_gramcianinov(root, source: str = "ERA5", area: str = "ExSAt",
     report.tracks_read = int(points["track_id"].nunique())
     if f.name == "update":
         points = repair_month_wrap(points, report)
+        if time_offsets is not None and not isinstance(time_offsets, dict):
+            time_offsets = load_time_offsets(time_offsets)
+        points = apply_time_offsets(points, time_offsets or {}, report)
+        if time_offsets is None:
+            report.shifted = {}
+    elif time_offsets:
+        raise ValueError("time_offsets applies to the update format only")
     points = validate(points, report)
     points = points.assign(lon=normalise_lon(points["lon_source"].to_numpy()))
     cols = ["track_id", "time", "lon", "lat", "vor42", "lon_source"]
     if f.name == "update":
-        cols += ["frame", "time_source", "time_repaired", *UPDATE_EXTRA_COLUMNS]
+        cols += ["frame", "time_source", "time_repaired", "time_shifted", "time_offset_hours",
+                 *UPDATE_EXTRA_COLUMNS]
     points = points[cols + ["source_file", "source_line"]]
     points = points.sort_values(["track_id", "time"], kind="stable").reset_index(drop=True)
     return points, report

@@ -57,8 +57,9 @@ def compare(track_id: int, cat: pd.DataFrame, raw_dir: Path, fmt: str = "v4") ->
 
     V4 lines: id, date, lon, lat, vor42. Update lines: id, frame, date, lon, lat, vor42,
     six added fields. For the update, the date written must equal ``time_source``, and
-    ``time`` must equal it too unless the point is flagged ``time_repaired`` (then
-    ``time`` must be exactly one or more whole months later, see the reader).
+    ``time - time_offset_hours`` must equal it too unless the point is flagged
+    ``time_repaired`` (then it must be exactly one or more whole months later, see the
+    reader); ``time_shifted`` must be set exactly where ``time_offset_hours`` is not 0.
     """
     cat = cat.sort_values("source_line")
     path = raw_dir / cat["source_file"].iloc[0]
@@ -72,10 +73,12 @@ def compare(track_id: int, cat: pd.DataFrame, raw_dir: Path, fmt: str = "v4") ->
             expected_lon = lon_src - 360.0 if lon_src >= 180.0 else lon_src
             written = pd.Timestamp(datetime.strptime(f[1 + off], "%Y-%m-%d %H:%M:%S"))
             if fmt == "update":
+                base = r["time"] - pd.Timedelta(hours=int(r["time_offset_hours"]))
                 t_ok = (written == r["time_source"] and int(f[1]) == r["frame"]
-                        and (r["time"] == written if not r["time_repaired"]
-                             else (r["time"] > written and r["time"].day == written.day
-                                   and r["time"].hour == written.hour)))
+                        and bool(r["time_shifted"]) == (int(r["time_offset_hours"]) != 0)
+                        and (base == written if not r["time_repaired"]
+                             else (base > written and base.day == written.day
+                                   and base.hour == written.hour)))
                 t_ok &= all(float(v) == r[c] for v, c in zip(f[6:12], EXTRA))
             else:
                 t_ok = written == r["time"]
@@ -198,12 +201,56 @@ def comparison_section(x: dict) -> list:
         ["  identical to a V4 track with the dates as written", f"{mw['with_identical_v4_track_using_dates_as_written']:,}"],
         ["Tracks not repaired with an identical V4 track (for comparison)", f"{mw['not_repaired_tracks_with_identical_v4_track']:,}"],
     ]))
+    oc, ms = x.get("time_offset_correction"), x.get("measure")
+    if oc and oc["tracks"]:
+        L.append("\n### Per-file time-offset correction checked against V4\n")
+        if ms:
+            L.append(f"Measured by `scripts/measure_time_offsets.py` on the update read **without** the correction "
+                     f"(commit `{ms['code_commit'][:9]}`): of {ms['update_tracks']:,} update tracks, "
+                     + ", ".join(f"{v:,} {k}" for k, v in ms["tracks_by_status"].items())
+                     + f". Files listed (100 % of tracks shifted by one offset): **{ms['files_listed']}** "
+                     f"({ms['tracks_listed']:,} tracks). Files with shifted tracks **not** listed: "
+                     f"**{len(ms['files_with_shifted_tracks_not_listed'])}**"
+                     + ("" if not ms["files_with_shifted_tracks_not_listed"] else " — " + "; ".join(
+                         f"`{f}` ({d['reason']}: {d['status']})"
+                         for f, d in ms["files_with_shifted_tracks_not_listed"].items()))
+                     + ".\n")
+        L.append(table(["Quantity", "Value"], [
+            ["Offsets file", f"`{Path(oc['offsets_file']).name}`" if oc["offsets_file"] else "—"],
+            ["Files / tracks / points corrected", f"{oc['files']} / {oc['tracks']:,} / {oc['points']:,}"],
+            ["Corrected tracks identical to a V4 track **with the corrected dates** (times included)",
+             f"**{oc['identical_to_v4_with_corrected_dates']:,}** of {oc['tracks']:,}"],
+            ["  of which with a unique V4 partner", f"{oc['with_unique_v4_partner']:,}"],
+            ["Corrected tracks identical to a V4 track with the dates before the correction",
+             f"{oc['identical_to_v4_before_correction']:,}"],
+            ["Corrected files in which every track is identical to V4", f"{oc['files_all_tracks_identical']} of {oc['files']}"],
+            ["Offset V4 − update (hours: tracks)", ", ".join(f"+{k}: {v:,}" for k, v in oc["offset_hours_tracks"].items())],
+        ]))
+        L.append("\nPer corrected file:\n")
+        L.append(table(["File", "Offset (h)", "Tracks", "Identical to V4 after the correction"],
+                       [[f"`{f}`", f"+{d['offset_h']}", d["tracks"], d["identical_to_v4"]]
+                        for f, d in oc["per_file"].items()]))
+        wc = x.get("wind_check")
+        if wc:
+            L.append("\n**Which dates are right?** `scripts/diagnostics/check_time_offset_with_old_wind.py` (run on "
+                     "the uncorrected build of 2026-12-16, `data/processed/update_uncorrected/`) compares "
+                     "the update's `wind10` (inferred: maximum 10 m wind near the centre, sampled by TRACK at the real "
+                     "time of each step) with the old monitor's ERA5 10 m wind maxima, computed at V4's times "
+                     f"(random sample of {wc['sample_per_group']} old tracks per group, seed {wc['seed']}; the two "
+                     "wind definitions differ, so only the size of the difference matters):\n")
+            L.append(table(["Tracks", "Alignment", "Sample tracks", "Points", "Mean \\|Δwind10\\| (m s⁻¹)"],
+                           [[r["group"], r["alignment"], r["tracks"], f"{r['points']:,}", r["mean_abs_diff_m_s"]]
+                            for r in wc["table"]]))
+            L.append("\nThe shifted tracks agree as well as the unshifted ones only when aligned on V4's dates: the "
+                     "update's fields were sampled at V4's times and the dates written in these files are early by "
+                     "the offset, which is what the correction removes.\n")
     ts = x.get("time_shift")
     if ts:
-        L.append("\n### Same tracks at shifted times\n")
-        L.append("Update tracks with no identical V4 track were paired with V4 tracks on the values alone (the same "
-                 "sequence of source longitude, latitude and T42 vorticity, exactly, with a unique V4 partner), and "
-                 "the time offset V4 − update was measured.\n")
+        L.append("\n### Tracks still equal to V4 at other times\n")
+        L.append("After the corrections above, update tracks with no identical V4 track were paired with V4 tracks "
+                 "on the values alone (the same sequence of source longitude, latitude and T42 vorticity, exactly, "
+                 "with a unique V4 partner), and the time offset V4 − update was measured. These tracks are "
+                 "**not** corrected.\n")
         L.append(table(["Quantity", "Value"], [
             ["Update tracks equal to a V4 track except for the times", f"{ts['update_tracks_same_values_other_times']:,}"],
             ["Offset V4 − update (hours: tracks)", ", ".join(f"{k}: {v:,}" for k, v in ts["shift_hours_v4_minus_update"].items()) or "—"],
@@ -215,7 +262,7 @@ def comparison_section(x: dict) -> list:
             L.append(table(["File", "Tracks", "Identical to V4", "Shifted", "Offset (h)"],
                            [[f"`{f}`", d["tracks_in_file"], d["tracks_identical_to_v4"], d["shifted_tracks"], d["shift_h"]]
                             for f, d in ts["per_file"].items()]))
-        wc = x.get("wind_check")
+        wc = x.get("wind_check") if not (oc and oc["tracks"]) else None
         if wc:
             L.append("\n**Which dates are right?** `scripts/diagnostics/check_time_offset_with_old_wind.py` compares "
                      "the update's `wind10` (inferred: maximum 10 m wind near the centre, sampled by TRACK at the real "
@@ -228,8 +275,9 @@ def comparison_section(x: dict) -> list:
             L.append("\nIf the shifted tracks agree as well as the unshifted ones only when aligned on V4's dates, "
                      "the update's fields were sampled at V4's times and **the dates written in these files are "
                      "early by the offset**.\n")
-        L.append("\n**The catalogue keeps the update's dates as written** (only the month-wrap repair is applied): "
-                 "changing them is a scientific decision, to be taken with the author.\n")
+        if not (oc and oc["tracks"]):
+            L.append("\n**The catalogue keeps the update's dates as written** (only the month-wrap repair is "
+                     "applied): changing them is a scientific decision, to be taken with the author.\n")
     return L
 
 
@@ -262,6 +310,9 @@ def main() -> int:
     wc_path = proc / "time_offset_wind_check.json"
     if cmp and wc_path.exists():
         cmp["wind_check"] = json.loads(wc_path.read_text())
+    ms_path = proc / "time_offsets_measure.json"
+    if cmp and ms_path.exists():
+        cmp["measure"] = json.loads(ms_path.read_text())
 
     # Independent recount from the tables themselves.
     assert len(cyc) == c["selected_tracks"] and len(pts) == c["selected_points"]
@@ -270,7 +321,8 @@ def main() -> int:
 
     # ---- samples ---------------------------------------------------------------------
     rng = np.random.default_rng(SEED)
-    all_points, _ = read_gramcianinov(raw, log["inputs"]["reanalysis"], log["inputs"]["area"], fmt=fmt)
+    all_points, _ = read_gramcianinov(raw, log["inputs"]["reanalysis"], log["inputs"]["area"], fmt=fmt,
+                                      time_offsets=log["arguments"].get("time_offsets"))
     rejected_ids = np.setdiff1d(all_points["track_id"].unique(), cyc["track_id"].to_numpy())
     sel_sample = sorted(rng.choice(cyc["track_id"].to_numpy(), N_SELECTED, replace=False).tolist())
     rej_sample = sorted(rng.choice(rejected_ids, N_REJECTED, replace=False).tolist())
@@ -281,6 +333,12 @@ def main() -> int:
         rep_ids = np.sort(pts.loc[pts["time_repaired"], "track_id"].unique())
         t = int(rng.choice(rep_ids))
         samples.append(("selected, repaired dates (chosen)", compare(t, pts[pts["track_id"] == t], raw_dir, fmt)))
+    if fmt == "update" and "time_shifted" in pts and pts["time_shifted"].any():
+        # And one selected track whose dates were corrected by the per-file offset.
+        sh_ids = np.sort(pts.loc[pts["time_shifted"], "track_id"].unique())
+        t = int(rng.choice(sh_ids))
+        samples.append(("selected, offset-corrected dates (chosen)",
+                        compare(t, pts[pts["track_id"] == t], raw_dir, fmt)))
 
     # ---- map -------------------------------------------------------------------------
     sel_cfg = yaml.safe_load((ROOT / "config" / "selection.yaml").read_text())
@@ -351,6 +409,12 @@ def main() -> int:
                                                      f"{c['month_wrap_repair']['points_read']:,}"],
         ["Month-wrap repair: tracks / points selected", f"{c['month_wrap_repair']['tracks_selected']:,} / "
                                                          f"{c['month_wrap_repair']['points_selected']:,}"],
+        *([["Per-file time-offset correction: files / tracks / points read",
+            f"{c['time_offset_correction']['files']} / {c['time_offset_correction']['tracks_read']:,} / "
+            f"{c['time_offset_correction']['points_read']:,}"],
+           ["Per-file time-offset correction: tracks / points selected",
+            f"{c['time_offset_correction']['tracks_selected']:,} / {c['time_offset_correction']['points_selected']:,}"]]
+          if "time_offset_correction" in c else []),
         ["Added fields read (min to max; inferred meaning)",
          "; ".join(f"`{k}` {v['min']:g} to {v['max']:g}" for k, v in c["extra_fields_read"].items())],
         ["Points with MSLP-minimum position = −999", f"{c['mslp_position_missing_points_read']:,}"],
@@ -394,6 +458,26 @@ def main() -> int:
                  f"{mw['tracks_selected']:,} tracks selected. Section 6 checks the repaired dates against V4. "
                  "**This repair is the catalogue's reading of an undocumented defect; it must be confirmed with the "
                  "author** (to remove it, filter `has_repaired_time`).\n")
+        oc = c.get("time_offset_correction")
+        L.append("\n### Per-file time-offset correction of the dates (updated database only)\n")
+        if oc and oc["files"]:
+            L.append("In some files of the updated database every track has exactly the positions and T42 vorticity "
+                     "of a V4 track, but all its dates are earlier than V4's by one constant number of hours for the "
+                     "whole file. **Decision of D. Couto de Souza, 2026-12-16:** correct those dates by the offset "
+                     "measured against V4 (C. B. Gramcianinov informed; revisited if she brings new information). "
+                     "`scripts/measure_time_offsets.py` lists a file in "
+                     f"`{Path(oc['offsets_file']).name}` only if 100 % of its tracks equal a V4 track "
+                     "(unique partner) shifted by the same offset; files with mixed offsets or partial matches are "
+                     "not corrected. The reader adds the offset **after** the month-wrap repair; `time_source` keeps "
+                     "the date as written, `time_shifted` and `time_offset_hours` mark the points, "
+                     "`has_shifted_time` the tracks. "
+                     f"Applied: {oc['files']} files, {oc['tracks_read']:,} tracks ({oc['points_read']:,} points) "
+                     f"read, {oc['tracks_selected']:,} tracks selected. Offset (h: tracks read): "
+                     + ", ".join(f"+{k}: {v:,}" for k, v in oc["offset_hours_tracks_read"].items())
+                     + ". Section 6 lists the files and checks every corrected track against V4. To undo, remove "
+                     "the offsets file (or rebuild with `--time-offsets none`), or filter `has_shifted_time`.\n")
+        else:
+            L.append("Not applied in this build (`--time-offsets none` or no file listed).\n")
     L.append("\nReader notes: " + ("; ".join(rr["notes"]) if rr["notes"] else "none") + ".\n")
 
     L.append("\n## 3. Samples compared point by point with the original files\n")

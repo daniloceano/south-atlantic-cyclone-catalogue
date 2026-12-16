@@ -9,6 +9,12 @@ same source longitude and latitude, same T42 vorticity, compared exactly). It al
 checks the month-wrap repair of the updated files against V4: a repaired track is
 confirmed when V4 holds the same track with the repaired dates.
 
+The update is read as the catalogue reads it: month-wrap repair, then the per-file time
+offsets of ``--time-offsets`` (default ``config/time_offsets_update_2026-12-16.yaml``;
+``none`` = no offset correction). The correction is checked here: every shifted track
+must be identical (times included) to a V4 track with the corrected dates, and to none
+with the dates before the correction. Tracks still equal to V4 at other times are listed.
+
 Output: ``compare_v4.json`` in ``--out`` (rendered by ``make_build_report.py``, § 6).
 
 Usage (on Swell):
@@ -66,12 +72,14 @@ def main() -> int:
     ap.add_argument("--update", default=str(ROOT / "data" / "raw" / "gramcianinov_update_2026-12-16"))
     ap.add_argument("--v4-build", default=str(ROOT / "data" / "processed" / "v4" / "build_log.json"))
     ap.add_argument("--update-build", default=str(ROOT / "data" / "processed" / "build_log.json"))
+    ap.add_argument("--time-offsets", default=str(ROOT / "config" / "time_offsets_update_2026-12-16.yaml"))
     ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
     args = ap.parse_args()
     v4_raw, up_raw = Path(args.v4), Path(args.update)
+    offsets = None if args.time_offsets in ("none", "") else args.time_offsets
 
     v4, v4_rep = read_gramcianinov(v4_raw, fmt="v4")
-    up, up_rep = read_gramcianinov(up_raw, fmt="update")
+    up, up_rep = read_gramcianinov(up_raw, fmt="update", time_offsets=offsets)
 
     def span(p):
         g = p.groupby("track_id")["time"].min().dt.year
@@ -153,6 +161,30 @@ def main() -> int:
         "per_year": {int(k): int(v) for k, v in (sh["track_id"] // 10000).value_counts().sort_index().items()},
     }
 
+    # Per-file time-offset correction checked against V4.
+    shifted_ids = pd.Index(sorted(up.loc[up["time_shifted"], "track_id"].unique()))
+    before = up.assign(time=up["time"] - pd.to_timedelta(up["time_offset_hours"], unit="h"))
+    d_up_before = digests(before)
+    tid_v4 = d_up.loc[shifted_ids].map(v4_by_digest)
+    off_of = up.groupby("track_id")["time_offset_hours"].first()
+    shifted_files = up.loc[up["time_shifted"]].groupby("source_file")
+    offset_correction = {
+        "offsets_file": offsets,
+        "files": int(up.loc[up["time_shifted"], "source_file"].nunique()),
+        "tracks": len(shifted_ids), "points": int(up["time_shifted"].sum()),
+        "identical_to_v4_with_corrected_dates": int(twin.loc[shifted_ids].sum()),
+        "with_unique_v4_partner": int(tid_v4.notna().sum()),
+        "identical_to_v4_before_correction": int(d_up_before.loc[shifted_ids].isin(v4_digest_set).sum()),
+        "files_all_tracks_identical": int(sum(
+            bool(twin.loc[g["track_id"].unique()].all()) for _, g in shifted_files)),
+        "offset_hours_tracks": {str(k): int(v) for k, v in
+                                off_of.loc[shifted_ids].value_counts().sort_index().items()},
+        "per_file": {f: {"offset_h": int(g["time_offset_hours"].iloc[0]),
+                         "tracks": int(g["track_id"].nunique()),
+                         "identical_to_v4": int(twin.loc[g["track_id"].unique()].sum())}
+                     for f, g in shifted_files},
+    }
+
     rep_ids = set(up.loc[up["time_repaired"], "track_id"].unique())
     rep = pd.Index(sorted(rep_ids))
     last_v4 = v4["time"].max()
@@ -199,6 +231,7 @@ def main() -> int:
                     "v4_tracks_without_identical_update_track": int((~d_v4.isin(set(d_up.to_numpy()))).sum())},
         "month_wrap": month_wrap,
         "time_shift": time_shift,
+        "time_offset_correction": offset_correction,
         "builds": builds,
         "update_per_year": dict(sorted(up_years.items())),
     }
@@ -206,6 +239,7 @@ def main() -> int:
     (out / "compare_v4.json").write_text(json.dumps(res, indent=1, default=str) + "\n")
     print(json.dumps({k: res[k] for k in ("ids", "same_id", "content", "month_wrap")}, indent=1))
     print(json.dumps({k: v for k, v in time_shift.items() if k != "per_file"}, indent=1))
+    print(json.dumps({k: v for k, v in offset_correction.items() if k != "per_file"}, indent=1))
     return 0
 
 
