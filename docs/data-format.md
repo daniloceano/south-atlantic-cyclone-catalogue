@@ -135,6 +135,17 @@ repaired tracks against V4. This is the catalogue's reading of an undocumented d
 to be confirmed with the author; filtering on `has_repaired_time` removes the affected
 tracks.
 
+### Known problem, not repaired: dates shifted by a constant offset in 85 files
+
+In 85 files of 2001–2019 (5,027 tracks) **every** track equals a V4 track — same
+positions and T42 vorticity, exactly — but all its dates are **earlier** than V4's by a
+constant number of hours per file (1 to 42 h). The update's `wind10`, sampled by TRACK at
+the real time of each step, agrees with the old monitor's ERA5 winds (computed at V4's
+times) only when aligned on V4's dates, which indicates that the dates written in these
+files are early. The catalogue keeps them **as written**: repairing them is a
+scientific decision, to be taken with the author. Evidence and the list of files:
+[`build-report.md`](build-report.md) § 6.
+
 ## Catalogue tables (`data/processed/`, built by `scripts/build_catalogue.py`)
 
 ### `catalogue_points.parquet` — every point of the selected tracks

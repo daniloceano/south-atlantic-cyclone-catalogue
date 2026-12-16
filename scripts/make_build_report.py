@@ -222,7 +222,7 @@ def comparison_section(x: dict) -> list:
                      "time of each step) with the old monitor's ERA5 10 m wind maxima, computed at V4's times "
                      f"(random sample of {wc['sample_per_group']} old tracks per group, seed {wc['seed']}; the two "
                      "wind definitions differ, so only the size of the difference matters):\n")
-            L.append(table(["Tracks", "Alignment", "Sample tracks", "Points", "Mean |Δwind10| (m s⁻¹)"],
+            L.append(table(["Tracks", "Alignment", "Sample tracks", "Points", "Mean \\|Δwind10\\| (m s⁻¹)"],
                            [[r["group"], r["alignment"], r["tracks"], f"{r['points']:,}", r["mean_abs_diff_m_s"]]
                             for r in wc["table"]]))
             L.append("\nIf the shifted tracks agree as well as the unshifted ones only when aligned on V4's dates, "
