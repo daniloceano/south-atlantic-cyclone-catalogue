@@ -202,7 +202,7 @@ def fill_update(args) -> int:
             *([f"Per-file time-offset correction (decision of D. Couto de Souza, 2026-12-16; C. B. Gramcianinov "
                f"informed): after the month-wrap repair, the dates of the {oc['files']} files listed in "
                f"{Path(oc['offsets_file']).relative_to(ROOT) if Path(oc['offsets_file']).is_relative_to(ROOT) else oc['offsets_file']} "
-               f"({oc['tracks_read']:,} tracks) are moved later by the file's offset (1 file, 1 offset; measured "
+               f"({oc['tracks_read']:,} tracks) are moved later by the file's offset (one offset per file, measured "
                "against V4 by scripts/measure_time_offsets.py: every track of the file equals a V4 track, unique "
                "partner, at times shifted by that constant offset; supported by the wind10 check). Date as "
                "written kept as time_source; flags time_shifted / time_offset_hours (points), has_shifted_time "
