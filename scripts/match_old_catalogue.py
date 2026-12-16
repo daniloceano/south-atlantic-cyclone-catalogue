@@ -24,7 +24,11 @@ Outputs: ``old_to_new_ids.csv`` and ``match_summary.json`` in ``--out``.
 Usage (on Swell):
   python scripts/match_old_catalogue.py \\
       --old /home/danilocs/backups/cyclone_monitor/2026-12-15_mac_data/data/raw/tracks_SAt_source.csv \\
-      --raw data/raw/gramcianinov_v4 --out data/processed
+      --format update --raw data/raw/gramcianinov_update_2026-12-16 --out data/processed
+(``--format v4 --raw data/raw/gramcianinov_v4`` for the Mendeley Data V4 build.)
+For ``--format update`` the per-file time offsets are those the build used
+(``arguments.time_offsets`` of ``<out>/build_log.json``), unless ``--time-offsets`` is given
+(``none`` = no offset correction).
 """
 
 from __future__ import annotations
@@ -43,7 +47,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from sacatalogue.read_gramcianinov import read_gramcianinov  # noqa: E402
+from sacatalogue.read_gramcianinov import FORMATS, read_gramcianinov  # noqa: E402
 from sacatalogue.regions import genesis_region  # noqa: E402
 
 OLD_COLUMNS = {"track_id": "track_id", "date": "time", "lon vor": "lon", "lat vor": "lat",
@@ -110,12 +114,15 @@ def diagnose(t, lon, lat, tol, new_tracks, by_time, last_new_time) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--old", required=True, help="old monitor source table (read-only)")
-    ap.add_argument("--raw", default=str(ROOT / "data" / "raw" / "gramcianinov_v4"))
+    ap.add_argument("--format", choices=sorted(FORMATS), default="update")
+    ap.add_argument("--raw", default=None, help="dataset folder (default: the one of --format)")
     ap.add_argument("--source", default="ERA5")
     ap.add_argument("--area", default="ExSAt")
     ap.add_argument("--catalogue", default=None,
                     help="catalogue_cyclones.parquet (default: <out>/catalogue_cyclones.parquet)")
     ap.add_argument("--regions", default=str(ROOT / "config" / "genesis_regions.yaml"))
+    ap.add_argument("--time-offsets", default=None,
+                    help="update format: per-file time offsets (default: the build's, from build_log.json)")
     ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
     args = ap.parse_args()
     out = Path(args.out)
@@ -145,7 +152,14 @@ def main() -> int:
         recomputed.fillna("none") != old_region.fillna("none").loc[recomputed.index]])
 
     # ---- new database (all ERA5 tracks) ---------------------------------------------
-    new_points, _ = read_gramcianinov(args.raw, args.source, args.area)
+    raw = args.raw or str(ROOT / "data" / "raw" / {"update": "gramcianinov_update_2026-12-16",
+                                                    "v4": "gramcianinov_v4"}[args.format])
+    if args.time_offsets is None and (out / "build_log.json").exists():
+        args.time_offsets = json.loads((out / "build_log.json").read_text())["arguments"].get("time_offsets")
+    if args.time_offsets in ("none", "") or args.format != "update":
+        args.time_offsets = None
+    new_points, _ = read_gramcianinov(raw, args.source, args.area, fmt=args.format,
+                                      time_offsets=args.time_offsets)
     new_tracks = by_track(new_points)
     cat_path = Path(args.catalogue) if args.catalogue else out / "catalogue_cyclones.parquet"
     cat = pd.read_parquet(cat_path)
@@ -219,6 +233,7 @@ def main() -> int:
     q = [0, 0.5, 0.9, 0.99, 1.0]
     summary = {
         "old_file": str(old_path), "old_file_sha256": sha256_of(old_path),
+        "new_format": args.format, "new_raw": str(Path(raw).resolve()),
         "old_decimals_written_per_value": decimals_hist,
         "old_track_precision_decimals": {int(k): int(v) for k, v in track_prec.value_counts().sort_index().items()},
         "tolerance_deg_by_precision": {int(d): 0.5 * 10.0 ** (-int(d)) + 1e-9 for d in sorted(track_prec.unique())},
