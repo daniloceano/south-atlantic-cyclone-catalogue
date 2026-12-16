@@ -198,6 +198,26 @@ def comparison_section(x: dict) -> list:
         ["  identical to a V4 track with the dates as written", f"{mw['with_identical_v4_track_using_dates_as_written']:,}"],
         ["Tracks not repaired with an identical V4 track (for comparison)", f"{mw['not_repaired_tracks_with_identical_v4_track']:,}"],
     ]))
+    ts = x.get("time_shift")
+    if ts:
+        L.append("\n### Same tracks at shifted times\n")
+        L.append("Update tracks with no identical V4 track were paired with V4 tracks on the values alone (the same "
+                 "sequence of source longitude, latitude and T42 vorticity, exactly, with a unique V4 partner), and "
+                 "the time offset V4 − update was measured.\n")
+        L.append(table(["Quantity", "Value"], [
+            ["Update tracks equal to a V4 track except for the times", f"{ts['update_tracks_same_values_other_times']:,}"],
+            ["Offset V4 − update (hours: tracks)", ", ".join(f"{k}: {v:,}" for k, v in ts["shift_hours_v4_minus_update"].items()) or "—"],
+            ["Update files holding such tracks", ts["files_with_shifted_tracks"]],
+            ["Per genesis year (update identifier)", ", ".join(f"{k}: {v}" for k, v in ts["per_year"].items()) or "—"],
+        ]))
+        if ts["per_file"]:
+            L.append("\nPer update file (tracks in the file; identical to V4; same values at shifted times, offset):\n")
+            L.append(table(["File", "Tracks", "Identical to V4", "Shifted", "Offset (h)"],
+                           [[f"`{f}`", d["tracks_in_file"], d["tracks_identical_to_v4"], d["shifted_tracks"], d["shift_h"]]
+                            for f, d in ts["per_file"].items()]))
+        L.append("\n**Which version has the right times cannot be told from the files** (no README came with the "
+                 "update, and the old monitor catalogue followed V4's times). The catalogue keeps the update's dates "
+                 "as written (only the month-wrap repair is applied). To be confirmed with the author.\n")
     return L
 
 
@@ -425,12 +445,14 @@ def main() -> int:
         L.append(table(["Reason", "Tracks"], [[k, v] for k, v in m["unmatched_reasons"].items()]))
         ln, lm = m["unmatched_no_point_track_length"], m["matched_track_length"]
         nn = m["unmatched_no_point_nearest_new_point_deg"]
-        L.append(f"\nOld tracks with no point in the new database are short (points: min {ln['0.0']:.0f}, "
-                 f"median {ln['0.5']:.0f}, max {ln['1.0']:.0f}; matched tracks: min {lm['0.0']:.0f}, median "
-                 f"{lm['0.5']:.0f}, max {lm['1.0']:.0f}), and at the same timestamps the nearest point of any new "
-                 f"track is {nn['0.0']:.1f}° away at least (10th percentile {nn['0.1']:.1f}°, median "
-                 f"{nn['0.5']:.1f}°): they are cyclones absent from the new database, not slightly different "
-                 "versions of its tracks.\n")
+        L.append(f"\nOld tracks with no point in the new database (within the tolerance): points per track min "
+                 f"{ln['0.0']:.0f}, median {ln['0.5']:.0f}, max {ln['1.0']:.0f} (matched tracks: min {lm['0.0']:.0f}, "
+                 f"median {lm['0.5']:.0f}, max {lm['1.0']:.0f}). At the same timestamps the nearest point of any new "
+                 f"track is {nn['0.0']:.3f}° away at least (10th percentile {nn['0.1']:.1f}°, median {nn['0.5']:.1f}°)"
+                 + (": they are cyclones absent from the new database, not slightly different versions of its tracks.\n"
+                    if nn["0.0"] >= 1.0 else
+                    ". Some are therefore close to new tracks at the same times without reproducing them; for the "
+                    "updated database, section 6 shows that many are the same tracks at shifted times.\n"))
     if m["old_tracks_per_genesis_year_unmatched"]:
         L.append("\nUnmatched old tracks per genesis year: "
                  + ", ".join(f"{k}: {v}" for k, v in m["old_tracks_per_genesis_year_unmatched"].items()) + ".\n")

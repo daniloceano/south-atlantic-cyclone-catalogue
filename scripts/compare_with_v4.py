@@ -117,6 +117,42 @@ def main() -> int:
     d_v4_pos, d_up_pos = digests(v4, with_vor=False), digests(up, with_vor=False)
     pos_twin = d_up_pos.isin(set(d_v4_pos.to_numpy()))
 
+    # Same values in the same order, but at shifted times: pair the tracks on
+    # (lon_source, lat, vor42) only and measure the time offset V4 - update.
+    def value_digests(p):
+        p = p.sort_values(["track_id", "time"], kind="stable")
+        out = {}
+        for tid, g in p.groupby("track_id", sort=False):
+            h = hashlib.sha1()
+            for c in ("lon_source", "lat", "vor42"):
+                h.update(np.ascontiguousarray(g[c].to_numpy()).tobytes())
+            out[int(tid)] = (h.hexdigest(), g["time"].iloc[0], g["source_file"].iloc[0])
+        return out
+    vv, uv = value_digests(v4), value_digests(up)
+    v4_first = {}
+    for tid, (h, t0, _f) in vv.items():
+        v4_first.setdefault(h, []).append(t0)
+    shift_rows = []
+    for tid, (h, t0, f) in uv.items():
+        if twin.get(tid, False) or h not in v4_first or len(v4_first[h]) != 1:
+            continue
+        shift_rows.append({"track_id": tid, "file": f,
+                           "shift_h": (v4_first[h][0] - t0) / pd.Timedelta(hours=1)})
+    sh = pd.DataFrame(shift_rows, columns=["track_id", "file", "shift_h"])
+    per_file = sh.groupby("file")["shift_h"].agg(lambda s: ",".join(f"{v:+g}" for v in sorted(s.unique())))
+    files_n = up.groupby("source_file")["track_id"].nunique()
+    shifted_files = sorted(per_file.index)
+    time_shift = {
+        "update_tracks_same_values_other_times": int(len(sh)),
+        "shift_hours_v4_minus_update": {f"{k:+g}": int(v) for k, v in sh["shift_h"].value_counts().sort_index().items()},
+        "files_with_shifted_tracks": len(shifted_files),
+        "per_file": {f: {"shift_h": per_file[f], "shifted_tracks": int((sh["file"] == f).sum()),
+                         "tracks_in_file": int(files_n[f]),
+                         "tracks_identical_to_v4": int(twin.loc[up.loc[up["source_file"] == f, "track_id"].unique()].sum())}
+                     for f in shifted_files},
+        "per_year": {int(k): int(v) for k, v in (sh["track_id"] // 10000).value_counts().sort_index().items()},
+    }
+
     rep_ids = set(up.loc[up["time_repaired"], "track_id"].unique())
     rep = pd.Index(sorted(rep_ids))
     last_v4 = v4["time"].max()
@@ -162,12 +198,14 @@ def main() -> int:
                         up_by[t]["time"].min() > last_v4 for t in d_up.index[~twin])),
                     "v4_tracks_without_identical_update_track": int((~d_v4.isin(set(d_up.to_numpy()))).sum())},
         "month_wrap": month_wrap,
+        "time_shift": time_shift,
         "builds": builds,
         "update_per_year": dict(sorted(up_years.items())),
     }
     out = Path(args.out)
     (out / "compare_v4.json").write_text(json.dumps(res, indent=1, default=str) + "\n")
     print(json.dumps({k: res[k] for k in ("ids", "same_id", "content", "month_wrap")}, indent=1))
+    print(json.dumps({k: v for k, v in time_shift.items() if k != "per_file"}, indent=1))
     return 0
 
 
