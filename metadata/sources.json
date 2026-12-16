@@ -1173,7 +1173,7 @@
         "wind10_lon_source, wind10_lat_source, wind10 (columns 10-12, INFERRED: position and value of the maximum 10 m wind speed, m s-1, 0.25 degree grid; stored unchanged, not used by the selection)"
       ],
       "coverage": {
-        "measured_by": "scripts/build_catalogue.py --format update at commit 9955b2c2e43521345eb09a716b8ed15f85edb87c (2026-12-16T15:00:11+00:00)",
+        "measured_by": "scripts/build_catalogue.py --format update at commit 9636f8e04b6c3f57d459c6af081c4fa40535c7b3 (2026-12-16T17:42:55+00:00)",
         "reanalysis": "ERA5",
         "area_folder": "ExSAt/ (name as in V4: Extratropical South Atlantic)",
         "files": 504,
@@ -1213,6 +1213,11 @@
           1406,
           91135
         ],
+        "time_offset_corrected_files_tracks_points": [
+          85,
+          5027,
+          487302
+        ],
         "added_fields_range": {
           "mslp": {
             "min": 914.1163,
@@ -1244,6 +1249,7 @@
       "transforms": [
         "Only ExSAt ERA5 files are read (sacatalogue.read_gramcianinov, format 'update'); values parsed without change.",
         "Month-wrap repair of the date: where the time-step number restarts at 1 inside a track, the date written is one month too early and is moved one month later (documented in docs/data-format.md and checked against V4 in docs/build-report.md section 6); the date as written is kept as time_source.",
+        "Per-file time-offset correction (decision of D. Couto de Souza, 2026-12-16; C. B. Gramcianinov informed): after the month-wrap repair, the dates of the 85 files listed in config/time_offsets_update_2026-12-16.yaml (5,027 tracks) are moved later by the file's offset (one offset per file, measured against V4 by scripts/measure_time_offsets.py: every track of the file equals a V4 track, unique partner, at times shifted by that constant offset; supported by the wind10 check). Date as written kept as time_source; flags time_shifted / time_offset_hours (points), has_shifted_time (tracks). Documented in docs/data-format.md, checked in docs/build-report.md section 6.",
         "Longitudes mapped from 0..360 to -180..180 (lon - 360 for lon >= 180, exact); source value kept as lon_source.",
         "Validation: tracks with missing values, out-of-range coordinates, duplicated times or an identifier in more than one file would be dropped and logged (none found).",
         "Selection rule of config/selection.yaml applied; both criteria kept as flags.",
