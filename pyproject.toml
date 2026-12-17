@@ -15,6 +15,8 @@ dependencies = ["numpy>=1.24", "pandas>=2.0,<3", "shapely>=2.0", "pyyaml>=6"]
 test = ["pytest>=7"]
 # Needed by the build scripts (Parquet output, map), not by the library or the tests.
 build = ["pyarrow>=12", "matplotlib>=3.7"]
+# Life-cycle phases (CM-05). CycloPhaser 2.1.3 needs Python >= 3.12.
+phases = ["cyclophaser==2.1.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

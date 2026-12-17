@@ -37,7 +37,7 @@ and the masks' sources: [docs/selection.md](docs/selection.md) and
 | `scripts/` | Download and build scripts (run on Swell) |
 | `tests/` | Unit tests (`pytest`) |
 | `metadata/sources.json` | Provenance registry: every input, its version, licence and transforms |
-| `docs/` | Selection, provenance, data format, [build report](docs/build-report.md) and mirror documentation |
+| `docs/` | Selection, provenance, data format, [life-cycle phases](docs/phases.md), [build report](docs/build-report.md) and mirror documentation |
 | `data/` | Not in Git (data live on Swell and in releases) |
 
 ## Quick start
