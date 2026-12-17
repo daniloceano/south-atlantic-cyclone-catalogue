@@ -1255,6 +1255,52 @@
         "Selection rule of config/selection.yaml applied; both criteria kept as flags.",
         "Genesis region labelled with config/genesis_regions.yaml (boxes of the old monitor catalogue's code)."
       ]
+    },
+    "cyclophaser": {
+      "kind": "method",
+      "name": "CycloPhaser: A Python package for detecting extratropical cyclone life cycles",
+      "authors": [
+        "de Souza, Danilo C.",
+        "da Silva Dias, Pedro L.",
+        "Gramcianinov, Carolina B.",
+        "de Camargo, Ricardo"
+      ],
+      "year": 2025,
+      "journal": "Journal of Open Source Software",
+      "volume": "10(108)",
+      "pages": "7363",
+      "doi": "10.21105/joss.07363",
+      "url": "https://doi.org/10.21105/joss.07363",
+      "software": {
+        "package": "cyclophaser",
+        "version": "2.1.3",
+        "index": "https://pypi.org/project/cyclophaser/2.1.3/",
+        "repository": "https://github.com/daniloceano/CycloPhaser",
+        "license": "MIT"
+      },
+      "configuration": {
+        "name": "params-track",
+        "origin": "CycloPhaser repository, research/labels/configs/cyclophaser_params-track.yaml",
+        "origin_commit": null,
+        "file": "config/cyclophaser_params-track.yaml",
+        "sha256": null,
+        "pending": true,
+        "note": "Calibration preset for hourly 850 hPa relative vorticity along South Atlantic TRACK (Gramcianinov) tracks; copied verbatim by CM-05 mandate 01, which fills origin_commit and sha256."
+      },
+      "related": {
+        "doi": "10.1002/joc.8566",
+        "citation": "Couto de Souza, D. et al. (2024). New perspectives on South Atlantic storm track through an automatic method for detecting extratropical cyclones' lifecycle. Int. J. Climatol., 44(10), 3568-3588."
+      },
+      "access_date": "2026-12-17",
+      "role": "Per-point life-cycle phase of every catalogue track, from its T42 vorticity (scripts/run_cyclophaser.py).",
+      "variables": [
+        "phase"
+      ],
+      "transforms": [
+        "series = -vor42 with hemisphere='southern' (vor42 is stored as a positive magnitude; only the labels are kept)",
+        "one label per hourly catalogue point; null where CycloPhaser gives none or fails (failures listed in phases_log.json)"
+      ],
+      "swell_path": "data/processed/catalogue_phases.parquet of the catalogue clone on Swell"
     }
   }
 }
