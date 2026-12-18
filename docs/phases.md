@@ -55,7 +55,9 @@ sha256 `5aa61f2d…0ccf04`, from tag `v2.1.3`, commit `b1c2df7`; identical on Cy
 `determine_periods` in 2.1.3 and the preset sets no `hemisphere` (tests:
 `test_load_params_preset_sections`, `test_real_params_track_preset_runs`).
 
-**Open point, D. Couto de Souza to decide:** the preset sets `use_filter: true`.
-CycloPhaser 2.1.3 reads `true` as `'auto'` (Lanczos window = half the series length) and
-warns that earlier versions read it as the integer 1, i.e. no filtering. The preset's
-metadata names version 2.0.0. The run uses whatever is decided, recorded here.
+**Decision (D. Couto de Souza, 2026-12-18): run the preset as CycloPhaser 2.1.3 reads
+it**, i.e. `use_filter: true` = `'auto'` (Lanczos window = half the series length), which
+the 2.1.3 documentation describes as the params-track configuration with measured scores.
+The preset file is used unchanged (`scripts/run_cyclophaser.py --use-filter preset`, the
+default); the `UserWarning` about `use_filter=True` is expected and counted in
+`phases_log.json`.
