@@ -43,6 +43,15 @@ def test_goes_pixel_index_centre():
     assert abs(r[0] - 2711.5) <= 1 and abs(c[0] - 2711.5) <= 1
 
 
+def test_view_zenith_limit():
+    assert geometry.view_zenith(-75.0, 0.0, -75.0) == pytest.approx(0.0, abs=1e-9)
+    assert geometry.view_zenith(-75.0, -60.0, -75.0) == pytest.approx(68.07, abs=0.05)
+    grid = {"lon0": -75.0, "x_scale": 5.6e-05, "x_offset": -0.151844, "y_scale": -5.6e-05,
+            "y_offset": 0.151844, "nx": 5424, "ny": 5424}
+    _, _, ok = geometry.goes_pixel_index(np.array([-75.0, 0.0, 0.0]), np.array([-79.0, -50.0, -10.0]), grid)
+    assert ok.tolist() == [False, False, True]   # beyond 87° (on the disk); 84°
+
+
 def test_crop_grid_centre_north_up_and_wrap():
     lon, lat = geometry.crop_grid(-40.0, -30.0, 4, 30.0)
     assert lat[0, 0] > lat[-1, 0]           # row 0 is north
@@ -58,7 +67,7 @@ def test_crop_grid_centre_north_up_and_wrap():
 
 def test_regular_grid_index():
     grid = {"lat0": -70.0, "dlat": 0.07, "nlat": 2000, "lon0": -180.0, "dlon": 0.07, "nlon": 5143}
-    r, c, ok = geometry.regular_grid_index(np.array([-180.0, 0.0, 179.97, 10.0]),
+    r, c, ok = geometry.regular_grid_index(np.array([-180.0, 0.0, 179.99, 10.0]),
                                            np.array([-70.0, 0.0, 0.0, -80.0]), grid)
     assert ok.tolist() == [True, True, True, False]
     assert (r[0], c[0]) == (0, 0)

@@ -19,6 +19,9 @@ import numpy as np
 R_EQ = 6378137.0
 R_POL = 6356752.31414
 H_SAT = 35786023.0 + R_EQ  # distance satellite – Earth centre (m)
+# Pixels seen at a view zenith angle above this are left out: at the limb the full-disk
+# image is ragged (fill values mixed with data from about 88°; checked on 2019-07-10 12 UTC).
+GOES_MAX_VIEW_ZENITH = 87.0
 
 
 def crop_box(lon_c: float, lat_c: float, size: float = 30.0) -> dict:
@@ -57,13 +60,24 @@ def goes_scan_angles(lon, lat, lon0: float = -75.0):
     return x, y, visible
 
 
+def view_zenith(lon, lat, lon0: float = -75.0):
+    """View zenith angle (degrees) of a geostationary satellite at ``lon0`` (sphere)."""
+    lam = np.deg2rad(np.asarray(lon, dtype="float64") - lon0)
+    phi = np.deg2rad(np.asarray(lat, dtype="float64"))
+    cosg = np.cos(phi) * np.cos(lam)
+    d = np.sqrt(H_SAT**2 + R_EQ**2 - 2 * H_SAT * R_EQ * cosg)
+    return np.rad2deg(np.arccos(np.clip((H_SAT * cosg - R_EQ) / d, -1.0, 1.0)))
+
+
 def goes_pixel_index(lon, lat, grid: dict):
     """Row, column (int64) of the GOES full-disk pixel nearest to lon/lat, and validity.
 
     ``grid``: ``lon0``, ``x_scale``, ``x_offset``, ``y_scale``, ``y_offset`` (packing
-    of the file's ``x``/``y`` variables) and ``nx``, ``ny``.
+    of the file's ``x``/``y`` variables) and ``nx``, ``ny``; optional ``max_vza``
+    (default :data:`GOES_MAX_VIEW_ZENITH`).
     """
     x, y, vis = goes_scan_angles(lon, lat, grid["lon0"])
+    vis = vis & (view_zenith(lon, lat, grid["lon0"]) <= grid.get("max_vza", GOES_MAX_VIEW_ZENITH))
     col = np.rint((x - grid["x_offset"]) / grid["x_scale"])
     row = np.rint((y - grid["y_offset"]) / grid["y_scale"])
     ok = vis & (col >= 0) & (col < grid["nx"]) & (row >= 0) & (row < grid["ny"])
