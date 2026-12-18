@@ -56,6 +56,9 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--limit", type=int, default=0, help="only the first N tracks (trial run)")
     ap.add_argument("--out-name", default="catalogue_phases.parquet")
+    ap.add_argument("--use-filter", choices=["preset", "false"], default="preset",
+                    help="'preset': use the configuration file as is (default); 'false': "
+                         "override use_filter=False (decision recorded in docs/phases.md)")
     args = ap.parse_args()
 
     import cyclophaser
@@ -66,6 +69,10 @@ def main() -> int:
     started = datetime.now(timezone.utc)
     points_path = args.processed / "catalogue_points.parquet"
     params = load_params(args.params)
+    overrides = {}
+    if args.use_filter == "false":
+        overrides["use_filter"] = False
+        params["use_filter"] = False
     pts = pd.read_parquet(points_path, columns=["track_id", "time", "vor42"])
     ids = pd.unique(pts["track_id"])
     if args.limit:
@@ -103,6 +110,7 @@ def main() -> int:
         "params_file": str(args.params.relative_to(ROOT) if args.params.is_relative_to(ROOT) else args.params),
         "params_sha256": sha256_of(args.params),
         "params": params,
+        "overrides": overrides,
         "sign_convention": "series = -vor42, hemisphere='southern' (vor42 stored as positive magnitude)",
         "inputs": {str(points_path.name): sha256_of(points_path)},
         "output": {out.name: sha256_of(out)},
