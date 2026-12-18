@@ -17,6 +17,8 @@ test = ["pytest>=7"]
 build = ["pyarrow>=12", "matplotlib>=3.7"]
 # Life-cycle phases (CM-05). CycloPhaser 2.1.3 needs Python >= 3.12.
 phases = ["cyclophaser==2.1.3"]
+# Satellite images (CM-05): HTTP range reads of netCDF-4 chunks, WebP output.
+satellite = ["h5py>=3.10", "fsspec[http]>=2024.2", "requests>=2.31", "pillow>=10"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
