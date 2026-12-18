@@ -46,24 +46,16 @@ most common phase sequences and every failure.
 
 ## Results of the first run
 
-**Not run yet (2026-12-18, CM-05 mandate 01).** The preset was copied verbatim
-(`config/cyclophaser_params-track.yaml`, sha256 `5aa61f2d…0ccf04`, from tag `v2.1.3`,
-commit `b1c2df7`; identical on CycloPhaser `master`). Its layout is not a flat mapping of
-`determine_periods` arguments: it has three top-level keys,
+**Not run yet.** The preset was copied verbatim (`config/cyclophaser_params-track.yaml`,
+sha256 `5aa61f2d…0ccf04`, from tag `v2.1.3`, commit `b1c2df7`; identical on CycloPhaser
+`master`). It has three sections, `metadata` (calibration timestamp,
+`cyclophaser_version: 2.0.0`, the 51 calibration cyclone ids), `filter_params` and
+`phase_params`. Since 2026-12-18 `load_params` merges `filter_params` and `phase_params`
+(a key in both is an error) and ignores `metadata`; every key is an argument of
+`determine_periods` in 2.1.3 and the preset sets no `hemisphere` (tests:
+`test_load_params_preset_sections`, `test_real_params_track_preset_runs`).
 
-- `metadata` (calibration timestamp, `cyclophaser_version: 2.0.0`, the 51 calibration
-  cyclone ids),
-- `filter_params` (`use_filter`, `cutoff_low`, `cutoff_high`, `boundary_padding: edge`, …),
-- `phase_params` (thresholds and method choices),
-
-so `load_params` refuses it (`not arguments of cyclophaser.determine_periods:
-['filter_params', 'metadata', 'phase_params']`). The mandate forbids editing the preset
-and stops the run here. Every key inside `filter_params` and `phase_params` is an argument
-of `determine_periods` in 2.1.3; the preset sets no `hemisphere`. Teaching the loader this
-layout (merge the two sections, ignore `metadata`) is a code change left to the front.
-
-## What is not done
-
-- No phase is edited by hand.
-- The old monitor's phases (6,059 linked cyclones) are **not** compared or shown:
-  Danilo decided on 2026-12-17 to show only the new phases and set the old ones aside.
+**Open point, D. Couto de Souza to decide:** the preset sets `use_filter: true`.
+CycloPhaser 2.1.3 reads `true` as `'auto'` (Lanczos window = half the series length) and
+warns that earlier versions read it as the integer 1, i.e. no filtering. The preset's
+metadata names version 2.0.0. The run uses whatever is decided, recorded here.
