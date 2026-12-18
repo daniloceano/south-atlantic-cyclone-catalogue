@@ -18,6 +18,8 @@ Outputs (under ``--processed``):
   satellite/{product}/{year}/{track_id}_{YYYYMMDDHH}.webp
   satellite_index.parquet       track_id, time, product, file, source, source_file,
                                 lon_c, lat_c, west, east, south, north, bytes, status
+                                (status: ok | outside_disk | no_data | not_in_file |
+                                missing_scan | missing_file)
   satellite_legend.json         colour tables the site draws as colour bars
   {work}/parts/*.parquet        index part per time (restart state)
   {work}/metrics.jsonl          one line per time: bytes, requests, seconds, CPU
@@ -234,8 +236,11 @@ def process_job(job: dict, out_root: str, work: str) -> dict:
                     grids[tid] = geometry.regular_grid_index(lo, la, grid)
                 m["t_index"] = time.time() - ti
                 td = time.time()
-                for b in vars_:
-                    fields[b] = remote.read_chunks(fetch, url, vars_[b])[0]
+                for b, var in vars_.items():
+                    # an empty variable (time dimension 0) means the channel is not in
+                    # this file (e.g. no water-vapour satellite in early years)
+                    empty = 0 in var["shape"] or not var["chunks"]
+                    fields[b] = None if empty else remote.read_chunks(fetch, url, var)[0]
                 m["n_chunks"] = sum(len(v["chunks"]) for v in vars_.values())
                 m["t_data"] = time.time() - td
         except remote.NotFound as exc:
@@ -270,6 +275,9 @@ def process_job(job: dict, out_root: str, work: str) -> dict:
             else:
                 r, c, ok = grids[tid]
                 arr = fields["irwin_cdr" if p == "ir" else "irwvp"]
+                if arr is None:
+                    rows.append(row(tid, lon, lat, p, "not_in_file", source_file))
+                    continue
                 v = np.where(ok, arr[r, c], np.nan) - 273.15
                 valid = np.isfinite(v)
                 rgba = colours.apply_lut(v, _lut(p))
