@@ -49,3 +49,31 @@ def test_load_params_rejects_unknown_and_controlled(tmp_path):
         f.write_text(bad)
         with pytest.raises(ValueError):
             load_params(f)
+
+
+def test_load_params_preset_sections(tmp_path):
+    f = tmp_path / "preset.yaml"
+    f.write_text("metadata:\n  cyclophaser_version: 2.0.0\n  cyclones_used: ['1']\n"
+                 "filter_params:\n  use_filter: true\n  boundary_padding: edge\n"
+                 "phase_params:\n  threshold_mature_distance: 0.18\n")
+    assert load_params(f) == {"use_filter": True, "boundary_padding": "edge",
+                              "threshold_mature_distance": 0.18}
+    f.write_text("filter_params:\n  cutoff_high: 18\nphase_params:\n  cutoff_high: 18\n")
+    with pytest.raises(ValueError):
+        load_params(f)
+    f.write_text("filter_params:\n  cutoff_high: 18\nother: 1\n")
+    with pytest.raises(ValueError):
+        load_params(f)
+
+
+def test_real_params_track_preset_runs():
+    from pathlib import Path
+    preset = Path(__file__).resolve().parents[1] / "config" / "cyclophaser_params-track.yaml"
+    if not preset.exists():
+        pytest.skip("preset not in this checkout")
+    params = load_params(preset)
+    assert params["boundary_padding"] == "edge"
+    df = synthetic()
+    p = track_phases(pd.DatetimeIndex(df["time"]), df["vor42"].to_numpy(), params)
+    order = list(pd.unique(p.dropna()))
+    assert order.index("intensification") < order.index("decay")

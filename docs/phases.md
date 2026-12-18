@@ -44,8 +44,18 @@ One row per catalogue point. `phases_log.json` records the package version, the
 configuration and its sha256, the code commit, the input sha256, counts per phase, the
 most common phase sequences and every failure.
 
-## What is not done
+## Results of the first run
 
-- No phase is edited by hand.
-- The old monitor's phases (6,059 linked cyclones) are **not** compared or shown:
-  Danilo decided on 2026-12-17 to show only the new phases and set the old ones aside.
+**Not run yet.** The preset was copied verbatim (`config/cyclophaser_params-track.yaml`,
+sha256 `5aa61f2d…0ccf04`, from tag `v2.1.3`, commit `b1c2df7`; identical on CycloPhaser
+`master`). It has three sections, `metadata` (calibration timestamp,
+`cyclophaser_version: 2.0.0`, the 51 calibration cyclone ids), `filter_params` and
+`phase_params`. Since 2026-12-18 `load_params` merges `filter_params` and `phase_params`
+(a key in both is an error) and ignores `metadata`; every key is an argument of
+`determine_periods` in 2.1.3 and the preset sets no `hemisphere` (tests:
+`test_load_params_preset_sections`, `test_real_params_track_preset_runs`).
+
+**Open point, D. Couto de Souza to decide:** the preset sets `use_filter: true`.
+CycloPhaser 2.1.3 reads `true` as `'auto'` (Lanczos window = half the series length) and
+warns that earlier versions read it as the integer 1, i.e. no filtering. The preset's
+metadata names version 2.0.0. The run uses whatever is decided, recorded here.

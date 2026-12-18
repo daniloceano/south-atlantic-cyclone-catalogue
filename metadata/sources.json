@@ -1281,11 +1281,13 @@
       "configuration": {
         "name": "params-track",
         "origin": "CycloPhaser repository, research/labels/configs/cyclophaser_params-track.yaml",
-        "origin_commit": null,
+        "origin_commit": "b1c2df79422bea82388362be63d6998b51d5bc21",
         "file": "config/cyclophaser_params-track.yaml",
-        "sha256": null,
-        "pending": true,
-        "note": "Calibration preset for hourly 850 hPa relative vorticity along South Atlantic TRACK (Gramcianinov) tracks; copied verbatim by CM-05 mandate 01, which fills origin_commit and sha256."
+        "sha256": "5aa61f2dec710029b46a47668812d14e6d552517b7bca8912a8e00fd130ccf04",
+        "pending": false,
+        "note": "Calibration preset for hourly 850 hPa relative vorticity along South Atlantic TRACK (Gramcianinov) tracks; copied verbatim (CM-05 mandate 01). load_params merges filter_params + phase_params and ignores metadata (CM-05, 2026-12-18).",
+        "origin_ref": "tag v2.1.3 (commit \"Release 2.1.3\", matches PyPI cyclophaser 2.1.3); file identical on master at 742e685 (checked 2026-12-18)",
+        "use_filter_note": "The preset sets use_filter: true. CycloPhaser 2.1.3 reads true as 'auto' (Lanczos window = half the series) and warns that versions before that fix read it as 1 (no filtering); the preset's metadata names cyclophaser_version 2.0.0. Which reading the run uses is recorded in docs/phases.md."
       },
       "related": {
         "doi": "10.1002/joc.8566",
