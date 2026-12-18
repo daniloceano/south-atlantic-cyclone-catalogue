@@ -1301,6 +1301,82 @@
         "one label per hourly catalogue point; null where CycloPhaser gives none or fails (failures listed in phases_log.json)"
       ],
       "swell_path": "data/processed/catalogue_phases.parquet of the catalogue clone on Swell"
+    },
+    "goes16_abi": {
+      "kind": "data",
+      "name": "GOES-16 Advanced Baseline Imager (ABI) Level 2 Cloud and Moisture Imagery, full disk (ABI-L2-CMIPF / ABI-L2-MCMIPF)",
+      "authors": [
+        "NOAA / NESDIS GOES-R Program"
+      ],
+      "year": null,
+      "doi": null,
+      "doi_note": "No DOI is listed for the AWS distribution; NOAA asks for attribution (see license).",
+      "url": "https://registry.opendata.aws/noaa-goes/",
+      "repository": "NOAA Open Data Dissemination (NODD) on AWS, bucket noaa-goes16 (anonymous HTTPS/S3 access)",
+      "license": "NOAA NODD terms (registry.opendata.aws/noaa-goes, read 2026-12-18): open to the public and can be used as desired; NOAA requests attribution for use or dissemination of unaltered NOAA data; no statement or implication of NOAA endorsement; modified data may not be presented as original, unaltered NOAA data.",
+      "coverage_checked": {
+        "date": "2026-12-18",
+        "first_day_in_bucket": "2017-02-28 (day 059; GOES-16 in its 89.5 W test position until it became GOES-East at 75.2 W on 2017-12-18)",
+        "used": "2018-01-01 to 2020-12-31 (catalogue cyclones of 2018-2020); 2018-01-01 00 UTC present",
+        "scan_modes": "mode 3 (15-min full disk) until 2019-04-02, mode 6 (10-min) after; the full-disk scan starting at the nominal hour is used",
+        "sizes_example": "2018-06-15 12 UTC full disk: CMIPF C01 56.7 MB, C02 363.0 MB (0.5 km), C03 67.9 MB, C09 18.4 MB, C13 27.3 MB; MCMIPF (16 bands at 2 km) 354.6 MB"
+      },
+      "product_choice": "00 UTC (ir, wv): CMIPF C09 + C13 (~46 MB). 12 UTC (ir, wv, tc): MCMIPF (~355 MB, all bands at 2 km) is lighter than CMIPF C01+C02+C03+C09+C13 (~533 MB). To be confirmed by the sample (B4).",
+      "alternative_checked": "CPTEC/INPE 'retangular' archive (ftp.cptec.inpe.br/goes/goes16/retangular/chNN/, 2017-2025, ~13 MB per channel file) covers only CPTEC's South America rectangle; cyclones beyond it would lack images. Not used unless the download machine finds AWS much slower.",
+      "access_date": "2026-12-18",
+      "pending": true,
+      "pending_note": "No image made yet: the download machine was not reachable without a new login (CM-05 mandate 01).",
+      "role": "Satellite images (enhanced infrared, water vapour, true colour) of the cyclones of 2018-2020.",
+      "variables": [
+        "CMI band 13 (10.3 um) -> ir",
+        "CMI band 09 (6.9 um) -> wv",
+        "CMI bands 01-03 + synthetic green (12 UTC) -> tc"
+      ],
+      "transforms": [
+        "30x30 deg plate carree crop centred on the cyclone at every 00 and 12 UTC track point, 512x512 px WebP, fixed colour tables (docs/satellite.md)",
+        "adapted from Victorrani/sat_goes (MIT, Copyright (c) 2026 Victor Ranieri; commit 0828382)"
+      ],
+      "swell_path": "data/processed/satellite/{ir,wv,tc}/ of the catalogue clone on Swell (not yet made)"
+    },
+    "gridsat_b1": {
+      "kind": "data",
+      "name": "NOAA Climate Data Record (CDR) of Gridded Satellite Data from ISCCP B1 (GridSat-B1) Infrared Channel Brightness Temperature, Version 2 (v02r01)",
+      "authors": [
+        "Knapp, Kenneth R.",
+        "NOAA CDR Program"
+      ],
+      "year": 2014,
+      "version": "v02r01",
+      "doi": "10.7289/V59P2ZKR",
+      "doi_resolves_to": "NCEI metadata gov.noaa.ncdc:C00829 (checked 2026-12-18)",
+      "url": "https://www.ncei.noaa.gov/products/gridded-geostationary-brightness-temperature",
+      "citation": "Knapp, K. R., S. Ansari, C. L. Bain, M. A. Bourassa, M. J. Dickinson, C. Funk, C. N. Helms, C. C. Hennon, C. D. Holmes, G. J. Huffman, J. P. Kossin, H.-T. Lee, A. Loew, and G. Magnusdottir, 2011: Globally gridded satellite (GridSat) observations for climate studies. Bull. Amer. Meteor. Soc., 92, 893-907. doi:10.1175/2011BAMS3039.1",
+      "repository": "NOAA NCEI (HTTPS access folder); mirror on AWS bucket noaa-cdr-gridsat-b1-pds",
+      "license": "NOAA CDR Use Agreement (UseAgreement_01B-02.pdf, https://www.ncei.noaa.gov/pub/data/sds/cdr/CDRs/Geostationary_IR_Channel_Brightness_Temperature/UseAgreement_01B-02.pdf)",
+      "access": {
+        "https": "https://www.ncei.noaa.gov/data/geostationary-ir-channel-brightness-temperature-gridsat-b1/access/{YYYY}/GRIDSAT-B1.{YYYY}.{MM}.{DD}.{HH}.v02r01.nc",
+        "aws": "https://noaa-cdr-gridsat-b1-pds.s3.amazonaws.com/data/{YYYY}/GRIDSAT-B1.{YYYY}.{MM}.{DD}.{HH}.v02r01.nc",
+        "thredds": "https://www.ncei.noaa.gov/thredds/catalog/cdr/gridsat/catalog.html (listed by NCEI for subsetting; timed out on 2026-12-18)"
+      },
+      "coverage_checked": {
+        "date": "2026-12-18",
+        "period": "1980-01-01 00 UTC to 2026 (folders 1980-2026), 3-hourly; 1980 has 2,905 of 2,920 files, 1995 and 2017 complete (2,920)",
+        "used": "1980-01-01 to 2017-12-31 (catalogue cyclones of 1980-2017); 1979 cyclones get no image",
+        "file_size_example": "global file, 0.07 deg: 47.1 MB (1995-06-15 12 UTC), 57.9 MB (2017-06-15 12 UTC)"
+      },
+      "quality_note": "irwin_cdr is the only CDR-quality variable; irwvp has post-calibration but gaps and calibration issues remain (NCEI known issues); early data may have navigation errors.",
+      "access_date": "2026-12-18",
+      "pending": true,
+      "pending_note": "No image made yet: the download machine was not reachable without a new login (CM-05 mandate 01).",
+      "role": "Satellite images (enhanced infrared, water vapour) of the cyclones of 1980-2017. No true colour in this record.",
+      "variables": [
+        "irwin_cdr (11 um) -> ir",
+        "irwvp (6.7 um) -> wv"
+      ],
+      "transforms": [
+        "30x30 deg plate carree crop centred on the cyclone at every 00 and 12 UTC track point, 512x512 px WebP, same colour tables as GOES-16 (docs/satellite.md)"
+      ],
+      "swell_path": "data/processed/satellite/{ir,wv}/ of the catalogue clone on Swell (not yet made)"
     }
   }
 }
