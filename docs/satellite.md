@@ -1,6 +1,6 @@
 # Satellite imagery
 
-Front CM-05. Each catalogue cyclone gets satellite images centred on its position every
+Front CM-05 (values: CM-10, see "Values instead of colours"). Each catalogue cyclone gets satellite images centred on its position every
 12 hours (00 and 12 UTC), in three products:
 
 | Product | Name | 2018–2020 (GOES-16 ABI) | 1980–2017 (GridSat-B1) |
@@ -189,6 +189,104 @@ GridSat from 2017 backwards. Progress:
 `python scripts/satellite/make_satellite_images.py progress` (in the catalogue clone,
 env `sacat312`). At the end the script writes `satellite_index.parquet`; rerunning
 `run` retries any failed time and skips the rest.
+
+## Values instead of colours (CM-10, 2026-12-21)
+
+Front CM-10 stores the **infrared and water-vapour crops as the measured brightness
+temperature** instead of coloured images, so the site colours them in the browser (any
+colour map), shows the value under the cursor and draws an exact legend. True colour is
+an RGB composite and stays the CM-05 WebP image. The CM-05 images stay where they are
+until Danilo accepts the new viewer (their removal needs his explicit authorisation).
+
+### What is stored
+
+Same plan, times, sources and crops as the CM-05 images (30° × 30° plate carrée centred
+on the track position, 512 × 512 pixels, row 0 = north), one file per crop:
+
+`data/processed/satellite_values/{product}/{year}/{track_id}_{YYYYMMDDHH}.u8.gz`
+
+| Item | Value |
+|---|---|
+| Body | 512 × 512 unsigned bytes, row-major (row 0 north, column 0 west), no header |
+| Compression | gzip (RFC 1952), level 9, `mtime` 0 (same bytes on every run) |
+| No data | byte **0** (outside the GOES disk or beyond 87° view zenith, outside the GridSat grid, fill values) |
+| Value of bytes 1–255 | `T (°C) = vmin + (b − 1) · (vmax − vmin) / 254`, **vmin = −110 °C, vmax = +55 °C** for both products |
+| Resolution in temperature | 165 / 254 ≈ **0.65 K**: a stored value is within ±0.33 K of the source value |
+| Out of range | clipped to byte 1 or 255 and counted in the index (`n_clip_lo`, `n_clip_hi`) |
+| Units | °C (the site's unit; K = °C + 273.15) |
+
+The encoding is also written to `satellite_legend.json` (key `encoding`), which the site
+reads, so it can change without changing the site code. The same scheme (8-bit linear
+brightness temperature, 0 = no data, −110 to +55 °C) is the one polarwx.com uses for its
+storm-centred GOES boxes, decoded in the browser.
+
+**Physical conversion.** None beyond the sources': GOES `CMI_C13` / `CMI_C09` and
+GridSat `irwin_cdr` / `irwvp` are brightness temperatures in K stored as packed
+integers; they are unpacked with the file's `scale_factor`, `add_offset` and
+`_FillValue` (`remote.read_chunks`, unchanged from CM-05) and converted to °C (−273.15).
+No calibration, limb or parallax correction is added.
+
+**Sampling.** GOES-16: nearest ABI pixel at 1024 × 1024 points, then the 2 × 2 mean to
+512 × 512 (ABI pixels are finer than the 512 grid; these are the very samples the CM-05
+colours came from). GridSat-B1: nearest 0.07° point at 512 × 512 (the grid is coarser
+than the 512 grid, so a mean would only mix duplicated points). GOES times use the
+full-disk scan recorded in the CM-05 index, so a value crop and its CM-05 image come from
+the same file.
+
+**Index** `satellite_values_index.parquet`: the CM-05 index columns (`file` now points to
+the `.u8.gz`, `bytes` its size, same `status` values) plus `n_valid`, `n_clip_lo`,
+`n_clip_hi`, `vmin_obs`, `vmax_obs` (°C, before encoding).
+
+### Choice of format (sample of 2026-12-21)
+
+Measured in a cloud session on 26 real crops (3 GOES-16 times of 2018–2019, 3 GridSat
+times of 1985, 1997, 2005; positions from the site's older track file), read from the
+same AWS archives with this code. Mean size per crop:
+
+| Crop | CM-05 WebP (coloured, lossy) | **8-bit + gzip (chosen)** | 8-bit PNG | 8-bit lossless WebP | 16-bit PNG |
+|---|---:|---:|---:|---:|---:|
+| GOES-16 `ir` | 24.1 kB | **123.5 kB** | 93.1 | 82.4 | 316 |
+| GOES-16 `wv` | 14.1 kB | **69.5 kB** | 55.5 | 46.1 | 265 |
+| GridSat `ir` | 25.6 kB | **81.0 kB** | 74.1 | 64.3 | 153 |
+| GridSat `wv` | 25.3 kB | **57.7 kB** | 59.0 | 47.4 | 128 |
+
+Largest difference from the source value: 0.325 K (= half a step); no pixel outside
+−110…+55 °C (observed −87.6 to +41.3 °C).
+
+Why plain bytes + gzip and not PNG/WebP, although those are 10–35 % smaller: reading
+pixel values back from an image needs a canvas, and several browsers alter canvas
+read-back on purpose (Brave, Firefox with fingerprinting resistance, Safari private
+browsing add noise), which would corrupt the value under the cursor. Bytes + gzip are
+inflated by the browser itself (`DecompressionStream`, or transparently when the server
+sends `Content-Encoding: gzip`) and read exactly. 16 bits would be 2–4 times larger for a
+precision (0.01 K) the map cannot show. 256 × 256 pixels would match the CM-05 sizes but
+lose detail the current images show, so 512 is kept.
+
+**Projection for the whole catalogue** (CM-05 counts of `ok` crops × the sample means):
+GOES `ir` 10,957 × 124 kB + `wv` 10,957 × 70 kB ≈ 2.1 GB; GridSat `ir` 180,218 × 81 kB +
+`wv` 164,636 × 58 kB ≈ 24.1 GB; **≈ 26 GB** in ~372,000 files (CM-05 `ir` + `wv` images:
+6.8 GB). Reading is the same as CM-05 (≈ 0.34 TB read and discarded, ≈ 1 day with 6
+connections); drawing coastlines and WebP encoding are gone, so CPU per crop is lower.
+
+![The same crops coloured two ways in the browser](figures/satellite/cm10_values_two_colour_maps.webp)
+
+*Top: GOES-16 `ir`, 2019-01-08 00 UTC; bottom: GridSat `wv`, 1997-01-12 00 UTC; left with
+the CM-05 tables, right with a plain grey scale, from the same stored values.*
+
+### Run and checks
+
+Code: `src/sacatalogue/satellite/values.py`, `scripts/satellite/make_satellite_values.py`
+(reuses the CM-05 plan, reading and restart logic), tests
+`tests/test_satellite_values.py`.
+
+```text
+python scripts/satellite/make_satellite_values.py sample   # CM-05 sample cyclones; sizes vs their WebP
+python scripts/satellite/make_satellite_values.py run      # all times, restartable (parts per time)
+python scripts/satellite/make_satellite_values.py check    # rows = plan × 2, files on disk, sizes, clipping, status vs CM-05
+python scripts/satellite/make_satellite_values.py verify   # re-read random crops from the archives: |error| ≤ half a step, same no-data mask
+```
+
+Results go to `satellite_values_checks.json`.
 
 ## Sources
 

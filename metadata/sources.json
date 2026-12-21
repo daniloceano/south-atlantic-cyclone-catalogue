@@ -1339,7 +1339,8 @@
         "pixels at view zenith angle > 87 deg, outside the disk or fill -> transparent",
         "fixed colour tables (ir, wv) and true colour R=B02, G=0.45 B02+0.1 B03+0.45 B01, B=B01, gamma 2 (docs/satellite.md); Natural Earth coastlines, 10 deg grid; WebP quality 75",
         "adapted from Victorrani/sat_goes (MIT, Copyright (c) 2026 Victor Ranieri; commit 0828382)",
-        "code: src/sacatalogue/satellite/, scripts/satellite/make_satellite_images.py"
+        "code: src/sacatalogue/satellite/, scripts/satellite/make_satellite_images.py",
+        "CM-10 (2026-12-21): ir and wv also stored as values: brightness temperature degC (K - 273.15) on the same 512x512 crop, 2x2 mean of the nearest ABI pixels at 1024x1024, 8-bit linear code (0 = no data; 1-255 = -110 to +55 degC, step 0.65 K), gzip; satellite_values/{product}/{year}/{track_id}_{YYYYMMDDHH}.u8.gz, index satellite_values_index.parquet; same full-disk scan as the CM-05 image (scripts/satellite/make_satellite_values.py)"
       ],
       "swell_path": "data/processed/satellite/{ir,wv,tc}/{year}/ and data/processed/satellite_index.parquet of the catalogue clone on Swell",
       "attribution": "Images derived from GOES-16 ABI data, courtesy of NOAA (modified: cropped and re-coloured)."
@@ -1383,7 +1384,8 @@
         "brightness temperature K -> degC; nearest-neighbour sampling of the 0.07 deg grid on a 1024x1024 plate carree grid, 30x30 deg centred on the track position, reduced 2x2 to 512x512",
         "south of 70 S (grid edge) and fill -> transparent",
         "same colour tables as GOES-16 (docs/satellite.md); Natural Earth coastlines, 10 deg grid; WebP quality 75",
-        "code: src/sacatalogue/satellite/, scripts/satellite/make_satellite_images.py"
+        "code: src/sacatalogue/satellite/, scripts/satellite/make_satellite_images.py",
+        "CM-10 (2026-12-21): ir and wv also stored as values: brightness temperature degC (K - 273.15) on the same 512x512 crop, nearest 0.07 deg grid point, 8-bit linear code (0 = no data; 1-255 = -110 to +55 degC, step 0.65 K), gzip; satellite_values/{product}/{year}/{track_id}_{YYYYMMDDHH}.u8.gz, index satellite_values_index.parquet (scripts/satellite/make_satellite_values.py)"
       ],
       "swell_path": "data/processed/satellite/{ir,wv}/{year}/ and data/processed/satellite_index.parquet of the catalogue clone on Swell",
       "access_used": "AWS mirror (faster from Swell than NCEI HTTPS: 5.4 s against 19.7 s for one 1995 time), HTTP range reads of the irwin_cdr and irwvp chunks only (~12 MB per time against ~47-58 MB per file)"
