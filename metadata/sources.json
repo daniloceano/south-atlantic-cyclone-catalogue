@@ -1540,6 +1540,43 @@
       "swell_path": "/p1-swell/danilocs/lec_catalogue_v1/ (arco/times.jsonl: chunk ETags and bytes per time; provenance/<track_id>.json: source per cyclone). The fields are deleted after each cyclone is computed and validated.",
       "files": null,
       "measured": "2026-12-22 against CDS files of 3 cyclones (1980, 2015, 2020; 2 times each, 37 levels): differences of rounding size only (max 0.0007 K, 0.002 m s-1, 0.0002 Pa s-1, 0.6 m2 s-2)"
+    },
+    "era5_arco_0p25_ocean": {
+      "kind": "data",
+      "name": "ERA5 hourly data on single levels: 10 m wind speed, waves and sea surface temperature, 0.25 deg — ARCO-ERA5 copy (Google Cloud public dataset)",
+      "authors": [
+        "Hersbach, H.",
+        "Bell, B.",
+        "Berrisford, P.",
+        "et al. (ECMWF / Copernicus Climate Change Service)"
+      ],
+      "year": 2020,
+      "doi": "10.1002/qj.3803",
+      "doi_note": "ERA5 description paper (Hersbach et al. 2020, QJRMS 146, 1999-2049). CDS dataset: 10.24381/cds.adbb2d47 (single levels). Cloud copy: Carver, R. W. and Merose, A. (2023), ARCO-ERA5: An Analysis-Ready Cloud-Optimized Reanalysis Dataset, 22nd Conf. on AI for Env. Science, AMS, 4A.1. SST used by ERA5: Hirahara, S. et al. (2016), ERA Report Series 26, ECMWF.",
+      "url": "https://github.com/google-research/arco-era5",
+      "repository": "Google Cloud public dataset gcp-public-data-arco-era5 (anonymous HTTPS at storage.googleapis.com): wind speed and SST from ar/1959-2022-6h-1440x721.zarr, waves from ar/full_37-1h-0p25deg-chunk-1.zarr-v3",
+      "version": "6-hourly store: 1959-01-01 to 2021-12-31; hourly store as read on 2026-12-22 (attributes: last_updated 2026-12-22, valid_time 1940-01-01 to 2026-09-30)",
+      "license": "ERA5: Licence to use Copernicus Products, replaced for Climate Data Store products by CC-BY 4.0 on 2025-07-02 (ECMWF forum notice); ARCO-ERA5 README: use under the Copernicus licence terms, acknowledge C3S and cite ARCO-ERA5 and ERA5. Required notice: 'Contains modified Copernicus Climate Change Service information [year]. Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.'",
+      "access_date": "2026-12-22",
+      "pending": false,
+      "role": "Extreme wind, waves and sea surface temperature around the cyclone (front CM-14).",
+      "variables": [
+        "10m_wind_speed (m s-1) -> ws10",
+        "significant_height_of_combined_wind_waves_and_swell (m) -> hs",
+        "peak_wave_period (s) -> tp",
+        "mean_wave_direction (degrees, coming from) -> mwd",
+        "sea_surface_temperature (K) -> sst (degC, K - 273.15)"
+      ],
+      "transforms": [
+        "Whole days of the catalogue's time range; wind and waves every 6 h, SST at 12 UTC",
+        "Region 20 N - 75 S, 100 W - 40 E. Wind and SST at 0.25 deg; waves at 0.5 deg (every second point of the 0.25 deg copy, whose other points are interpolated from these)",
+        "Packed as int16 (steps 0.1 m s-1, 0.05 m, 0.1 s, 2 deg, 0.05 degC; error <= step / 2), row differences, gzip (format i16-delta-gzip/1)",
+        "Climatologies computed from the packed values: percentiles 90, 95 and 99 of ws10 and hs (whole year and each month); daily mean SST of a reference period (docs/ocean-fields.md)"
+      ],
+      "measured": "2026-12-22, cloud: stored values equal the source within step / 2; wind speed equals sqrt(u10^2 + v10^2) within 2e-6 m s-1; SST is constant within the day at more than 99 % of the points",
+      "access": "No key or account (no CDS API). Read with scripts/era5/make_ocean_fields.py",
+      "swell_path": "/home/danilocs/south-atlantic-cyclone-catalogue/data/processed/{wind025,waves,sst}/ (to be filled by the CM-14 run)",
+      "files": null
     }
   }
 }
