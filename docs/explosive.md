@@ -16,7 +16,12 @@ Code: `src/sacatalogue/explosive.py`; run: `scripts/explosive/make_explosive.py`
 - **Climatology:** monthly mean of 1981–2020, one ERA5 field a day with the hour changing (14,610 fields), 1°, interpolated in space and
   to the day: `config/mslp_climatology_1981-2020.npz`, made by `scripts/explosive/make_climatology.py`. Its two halves differ by 0.5 hPa
   (median) and 1.8 hPa (95 %) between 20 and 70° S. Lim and Simmonds do not describe theirs.
-- **Kept for each cyclone:** largest relative rate with its window, pressures and latitude; classic rate of the same window and its largest value;
+- **Final class** (decision of D. Couto de Souza, 2026-12-22; `make_explosive.py final`): only windows with the pressure measured in one way at both
+  ends count. A window of 1 or more with a minimum at one end only is measured again from ERA5, with the pressure at the vorticity centre at both ends;
+  below 1 it is left out. A cyclone may then be explosive through another window. Output: `catalogue_explosive_final.parquet` (`explosive`, `rate`,
+  window, `basis`: "low" or "centre"). Consequences: a rate at the vorticity centre is usually lower than one at the minimum (0.14 bergeron, median of the 995 below), and a
+  cyclone whose windows all have a minimum at one end only and are below 1 is "not explosive" without a rate.
+- **Kept for each cyclone by the first calculation** (`run`, `catalogue_explosive.parquet`): largest relative rate with its window, pressures and latitude; classic rate of the same window and its largest value;
   `pressure_changes_meaning`, true when only one end of the window has a pressure minimum (see the next section).
 
 On the 638 cyclones of the test below, with 6-hourly pressures and this climatology, 81 are explosive (87 with the first, coarser
@@ -31,10 +36,12 @@ repository, `docs/live/CM-08/RUN_01_REPORT.md`.
   points (76 of 300 sampled), the simple search of the test at 12 %, so the test underestimated the problem.
 - The flag alone says little about the class: many flagged cyclones are far above 1. `make_explosive.py doubtful` therefore measures the pressure
   **at the vorticity centre at both ends** for each flagged cyclone (`confirmed` when that rate is 1 or more too), and the lowest value within 5° as a
-  second reading. In the test: 5 of 9 confirmed. Not run on the catalogue yet.
+  second reading. On the catalogue (2026-12-22): 636 of the 995 confirmed, 359 not; report in the site repository, `docs/live/CM-08/RUN_02_REPORT.md`.
 - **The number is high against published ones and is not validated yet.** Lim and Simmonds (2002) count 26 a year in the whole
   hemisphere, with 2.5° data and windows from 00 UTC only; here there are about 68 a year. Andrade et al. (2024) find 271 and 299 in 2010–2020 in their box with
-  the classic criterion; 436 here with the relative one. `make_explosive.py compare` gives counts under conventions closer to theirs.
+  the classic criterion; 436 here with the relative one. With windows from 00 UTC only
+  there are 1,631 (39 a year). With the classic criterion in the box of Andrade et al., 856 of 5,324 cyclones (16 %) against their 299 of 2,705 (11 %). Xu et al. (2024,
+  *Geosci. Lett.* 11, 38), with the relative criterion on ERA5 at 100 km, count 51.7 a year at 50–70° S around the globe.
 - With a window start at every hour there would be 3,475.
 
 ## What `mslp` and `wind10` hold

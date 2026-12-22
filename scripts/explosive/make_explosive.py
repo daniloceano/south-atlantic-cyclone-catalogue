@@ -9,7 +9,11 @@ Reads catalogue_points.parquet; no download except in `verify`. Writes next to i
   python make_explosive.py doubtful --processed DIR                flagged cyclones measured again (about 4 GB)
   python make_explosive.py compare --processed DIR                 counts as in published climatologies
 
-`doubtful` writes explosive_doubtful.parquet and `compare` explosive_compare.json; neither changes the class.
+  python make_explosive.py final --processed DIR                   the product: catalogue_explosive_final.parquet
+
+`final` measures again every window of 1 or more whose pressure changes meaning (several GB of ERA5; what was
+read is kept in explosive_remeasured.csv, so it can be started again). It is the class shown on the site.
+`doubtful` writes explosive_doubtful.parquet and `compare` explosive_compare.json; neither changes the class of `run`.
 """
 import argparse
 import json
@@ -144,6 +148,67 @@ def doubtful(processed: Path) -> None:
                       "rate_minus_rate_centre": (out["rate_relative"] - out["rate_centre"]).describe().round(3).to_dict()}, indent=1))
 
 
+def final(processed: Path) -> None:
+    """Class with windows measured in one way only (decision of D. Couto de Souza, 2026-12-22)."""
+    from era5_surface import angular_distance, read_field
+
+    source = processed / "catalogue_points.parquet"
+    points = pd.read_parquet(source, columns=COLUMNS).sort_values(["track_id", "time"], kind="stable")
+    clim = ex.load_climatology()
+    rates = ex.deepening_rates(points, clim)
+    need = ex.to_remeasure(rates)
+    place = points.set_index(["track_id", "time"])[["lon", "lat"]]
+    ends = pd.concat([need[["track_id", "start"]].rename(columns={"start": "time"}),
+                      need[["track_id"]].assign(time=need["start"] + pd.Timedelta(hours=ex.WINDOW_H))])
+    ends = ends.drop_duplicates().join(place, on=["track_id", "time"])
+    if ends["lat"].isna().any():
+        raise ValueError("window ends without a track point")
+    kept = processed / "explosive_remeasured.csv"
+    done = pd.read_csv(kept, parse_dates=["time"]) if kept.exists() else pd.DataFrame(columns=["track_id", "time", "centre"])
+    left = ends[~pd.MultiIndex.from_frame(ends[["track_id", "time"]]).isin(pd.MultiIndex.from_frame(done[["track_id", "time"]]))]
+    print(f"{len(need)} windows to measure again, {len(left)} positions to read in {left['time'].nunique()} hours", flush=True)
+
+    def one(item):
+        t, group = item
+        p = read_field("mean_sea_level_pressure", t) / 100
+        return [(r.track_id, t, float(p.flat[angular_distance(r.lat, r.lon).argmin()])) for r in group.itertuples()]
+
+    groups = list(left.groupby("time"))
+    with ThreadPoolExecutor(4) as pool:
+        for i in range(0, len(groups), 200):
+            part = pd.DataFrame([r for g in pool.map(one, groups[i:i + 200]) for r in g], columns=["track_id", "time", "centre"])
+            part.to_csv(kept, mode="a", header=not kept.exists(), index=False)
+            print(f"{min(i + 200, len(groups))} of {len(groups)} hours", flush=True)
+    ends = ends.merge(pd.read_csv(kept, parse_dates=["time"]), on=["track_id", "time"], how="left", validate="one_to_one")
+    ends["excess"] = ends["centre"] - ex.climatological_pressure(clim, ends["time"], ends["lat"], ends["lon"])
+    excess = ends.set_index(["track_id", "time"])["excess"]
+    again = need[["track_id", "start"]].copy()
+    first = excess.reindex(pd.MultiIndex.from_frame(again)).to_numpy()
+    last = excess.reindex(pd.MultiIndex.from_arrays([again["track_id"], again["start"] + pd.Timedelta(hours=ex.WINDOW_H)])).to_numpy()
+    scale = np.sin(np.radians(60)) / np.sin(np.radians(need["mean_lat"].abs().to_numpy())) / ex.WINDOW_H
+    again["rate_centre"] = (first - last) * scale
+    d = ex.final_class(rates, again, points["track_id"].unique())
+    out = processed / "catalogue_explosive_final.parquet"
+    d.to_parquet(out.with_suffix(".tmp"), index=False)
+    out.with_suffix(".tmp").rename(out)
+
+    e = d[d["explosive"].fillna(False).astype(bool)]
+    mid = e["window_start"] + pd.Timedelta(hours=ex.WINDOW_H // 2)
+    log = {"made_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "code": git_state(),
+           "input": {"points_sha256": sha256_of(source), "climatology_sha256": sha256_of(ex.CLIMATOLOGY)},
+           "output_sha256": sha256_of(out), "cyclones": len(d), "without_24h_window": int(d["explosive"].isna().sum()),
+           "windows_measured_again": len(need), "explosive": len(e), "basis": e["basis"].value_counts().to_dict(),
+           "class_without_rate": int((d["explosive"].notna() & d["rate"].isna()).sum()),
+           "explosive_by_month": mid.dt.month.value_counts().sort_index().to_dict()}
+    before = processed / "explosive_doubtful.parquet"
+    if before.exists():
+        b = pd.read_parquet(before, columns=["track_id", "confirmed"])
+        lost = b.loc[~b["confirmed"], "track_id"]
+        log["not_confirmed_before"] = {"cyclones": len(lost), "explosive_in_another_window": int(lost.isin(e["track_id"]).sum())}
+    (processed / "explosive_final_log.json").write_text(json.dumps(log, indent=1, default=str) + "\n")
+    print(json.dumps(log, indent=1, default=str))
+
+
 def compare(processed: Path) -> None:
     """Counts closer to the conventions of Lim and Simmonds (2002) and Andrade et al. (2024)."""
     points = pd.read_parquet(processed / "catalogue_points.parquet", columns=COLUMNS).sort_values(
@@ -167,11 +232,11 @@ def compare(processed: Path) -> None:
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("step", choices=["run", "verify", "doubtful", "compare"])
+    a.add_argument("step", choices=["run", "verify", "doubtful", "compare", "final"])
     a.add_argument("--processed", type=Path, default=ROOT / "data/processed")
     a.add_argument("--points", type=int, default=300)
     a = a.parse_args()
     if a.step == "verify":
         verify(a.processed, a.points)
     else:
-        {"run": run, "doubtful": doubtful, "compare": compare}[a.step](a.processed)
+        {"run": run, "doubtful": doubtful, "compare": compare, "final": final}[a.step](a.processed)

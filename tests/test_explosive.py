@@ -67,3 +67,22 @@ def test_climatology_file():
     c = ex.load_climatology()
     assert c.shape == (12, 91, 360) and np.isfinite(c).all()
     assert c[:, 30].mean() - c[:, 60].mean() > 20  # subtropical highs against the circumpolar trough
+
+
+def windows(rows):
+    return pd.DataFrame(rows, columns=["track_id", "start", "rate_relative", "closed_start", "closed_end"])
+
+
+def test_final_class_uses_windows_measured_in_one_way():
+    t = pd.date_range("2000-01-01", periods=3, freq="6h")
+    rates = windows([(1, t[0], 1.4, False, True), (1, t[1], 1.1, True, True),    # another window makes it explosive
+                     (2, t[0], 1.1, False, True), (2, t[1], 0.5, True, True),    # not confirmed
+                     (3, t[0], 1.6, False, True),                                # confirmed
+                     (4, t[0], 0.7, False, True)])                               # below 1, no usable window
+    again = pd.DataFrame({"track_id": [1, 2, 3], "start": t[0], "rate_centre": [0.9, 0.95, 1.3]})
+    d = ex.final_class(rates, again, [1, 2, 3, 4, 5]).set_index("track_id")
+    assert d["explosive"].tolist()[:4] == [True, False, True, False] and pd.isna(d.loc[5, "explosive"])
+    assert d.loc[1, "rate"] == 1.1 and d.loc[1, "basis"] == "low" and d.loc[1, "window_start"] == t[1]
+    assert d.loc[3, "rate"] == 1.3 and d.loc[3, "basis"] == "centre" and pd.isna(d.loc[4, "rate"])
+    with pytest.raises(ValueError):
+        ex.final_class(rates, again[:2], [1, 2, 3, 4])
