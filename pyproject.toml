@@ -22,6 +22,9 @@ satellite = ["h5py>=3.10", "fsspec[http]>=2024.2", "requests>=2.31", "pillow>=10
 # ERA5 fields for the site (CM-11): HTTPS reads of the public ARCO-ERA5 Zarr chunks (Blosc).
 era5 = ["numcodecs>=0.12", "requests>=2.31"]
 
+# Cyclone Phase Space (CM-07): same readers; matplotlib for the comparison figure.
+cps = ["numcodecs>=0.12", "requests>=2.31", "matplotlib>=3.7"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

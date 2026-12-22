@@ -1,0 +1,77 @@
+"""CPS parameters and labels on idealised fields (no download)."""
+
+import numpy as np
+import pytest
+
+from sacatalogue.cps import classify
+from sacatalogue.cps import parameters as cps
+
+LAT = np.arange(-22, -38.1, -0.25)
+LON = np.arange(-60, 0.1, 0.25)
+LAT0, LON0 = -30.0, -30.0
+
+
+def field(depth, north_south=0.0):
+    """Height with a low of depth[p] (m) at the centre and a thickness gradient (m per degree)."""
+    la, lo = np.meshgrid(LAT, LON, indexing="ij")
+    r = cps.distance_km(LAT0, LON0, la, lo)
+    out = []
+    for p in cps.LEVELS:
+        z = -7000 * np.log(p / 1000) - depth(p) * np.exp(-(r / 200) ** 2)
+        out.append(z + north_south * (la - LAT0) * np.log(900 / p) / np.log(900 / 600))
+    return np.array(out)
+
+
+def test_warm_and_cold_core():
+    warm = cps.parameters(field(lambda p: 200 * p / 900), LAT, LON, LAT0, LON0, (100.0, 0.0))
+    cold = cps.parameters(field(lambda p: 200 * (1 - p / 1000) + 50), LAT, LON, LAT0, LON0, (100.0, 0.0))
+    assert warm["VTL"] > 0 and warm["VTU"] > 0
+    assert cold["VTL"] < 0 and cold["VTU"] < 0
+
+
+def test_b_is_positive_for_a_southern_frontal_cyclone():
+    # Warm air to the north, cyclone moving east: in the Southern Hemisphere B > 0.
+    z = field(lambda p: 0.0, north_south=10.0)
+    east = cps.parameters(z, LAT, LON, LAT0, LON0, (100.0, 0.0))["B"]
+    west = cps.parameters(z, LAT, LON, LAT0, LON0, (-100.0, 0.0))["B"]
+    south = cps.parameters(z, LAT, LON, LAT0, LON0, (0.0, -100.0))["B"]
+    # Mean of |y| over a half disc of radius R is 4R / 3 pi: 2 x 212 km x 10 m per 111 km.
+    assert east == pytest.approx(38.2, abs=1.5)
+    assert west == pytest.approx(-east, abs=0.5)
+    assert abs(south) < 1
+
+
+def test_b_needs_a_motion():
+    z = field(lambda p: 100.0)
+    for move in (None, (0.0, 0.0)):
+        p = cps.parameters(z, LAT, LON, LAT0, LON0, move)
+        assert np.isnan(p["B"]) and np.isfinite(p["VTL"])
+        assert classify.label(p) is None
+
+
+def test_antimeridian_and_longitude_convention():
+    z = field(lambda p: 200 * p / 900, north_south=10.0)
+    a = cps.parameters(z, LAT, LON, LAT0, LON0, (100.0, 20.0))
+    b = cps.parameters(z, LAT, (LON - 150) % 360, LAT0, 180.0, (100.0, 20.0))
+    assert a == pytest.approx(b)
+    assert cps.motion(-30, 179.5, -30, -179.5)[0] == pytest.approx(111 * np.cos(np.radians(30)))
+
+
+def test_box_must_hold_the_circle():
+    with pytest.raises(ValueError):
+        cps.parameters(field(lambda p: 1.0), LAT, LON, -23.0, LON0, None)
+
+
+@pytest.mark.parametrize("b, vtl, vtu, name", [
+    (30, -100, -100, "extratropical"), (0, 20, 20, "tropical"), (15, -20, -100, "subtropical"),
+    (15, -60, -100, "extratropical"), (-30, 20, -50, "unclassified"), (0, 20, -5, "unclassified")])
+def test_label(b, vtl, vtu, name):
+    assert classify.label({"B": b, "VTL": vtl, "VTU": vtu}) == name
+
+
+def test_longest_run():
+    h = [0, 12, 24, 36, 48, 72]
+    s = "subtropical"
+    assert classify.longest_run(h, [None, s, s, s, None, s], s, 12) == 24
+    assert classify.longest_run(h, [s] * 6, s, 12) == 48  # the 24 h gap breaks the run
+    assert classify.longest_run(h, [None] * 6, s, 12) == 0

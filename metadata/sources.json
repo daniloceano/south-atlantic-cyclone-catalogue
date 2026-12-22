@@ -1425,6 +1425,59 @@
       "access": "No key or account (no CDS API). Read with scripts/era5/make_era5_fields.py",
       "swell_path": "/home/danilocs/south-atlantic-cyclone-catalogue/data/processed/era5/ (filled by CM-11 mandate 01)",
       "files": null
+    },
+    "era5_arco_025_hourly": {
+      "kind": "data",
+      "name": "ERA5 hourly geopotential on 37 pressure levels, 0.25 deg — ARCO-ERA5 copy",
+      "authors": [
+        "Hersbach, H.",
+        "Bell, B.",
+        "Berrisford, P.",
+        "et al. (ECMWF / Copernicus Climate Change Service)"
+      ],
+      "year": 2020,
+      "doi": "10.1002/qj.3803",
+      "doi_note": "ERA5 description paper (Hersbach et al. 2020). CDS dataset: 10.24381/cds.bd0915c6 (pressure levels). Cloud copy: Carver, R. W. and Merose, A. (2023), ARCO-ERA5, 22nd Conf. on AI for Env. Science, AMS, 4A.1.",
+      "url": "https://github.com/google-research/arco-era5",
+      "repository": "Google Cloud public dataset gcp-public-data-arco-era5, store ar/full_37-1h-0p25deg-chunk-1.zarr-v3 (Zarr v2, anonymous HTTPS at storage.googleapis.com)",
+      "version": "store as read on the access date (continuously extended)",
+      "license": "ERA5: Licence to use Copernicus Products, replaced for Climate Data Store products by CC-BY 4.0 on 2025-07-02 (ECMWF forum notice); ARCO-ERA5 README: use under the Copernicus licence terms, acknowledge C3S and cite ARCO-ERA5 and ERA5. Required notice: 'Contains modified Copernicus Climate Change Service information [year]. Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.'",
+      "access_date": "2026-12-22",
+      "pending": false,
+      "role": "Input of the Cyclone Phase Space parameters (front CM-07, docs/cps.md). First use: the 19 notable cyclones of the site and a comparison with the previous CPS.",
+      "variables": [
+        "geopotential (m2 s-2) on 300 to 900 hPa every 50 hPa -> geopotential height (m, z / 9.80665)"
+      ],
+      "transforms": [
+        "Global hourly field read, box around the cyclone kept in a temporary cache; no interpolation",
+        "B, -VTL and -VTU as in docs/cps.md"
+      ],
+      "access": "No key or account (no CDS API). Read with src/sacatalogue/cps/arco.py",
+      "swell_path": null
+    },
+    "cps_previous": {
+      "kind": "method and data for comparison",
+      "name": "Cyclone Phase Space of the previous monitor catalogue and its calculator",
+      "authors": [
+        "Rodriguez, Andres (IAG-USP)"
+      ],
+      "year": 2026,
+      "doi": null,
+      "doi_note": "Not published; see IDEAS I-01 of the site repository.",
+      "url": null,
+      "repository": "Private repository daniloceano/paper_energy_patterns, scripts/09_cyclone_phase_space (read at c174d53); values as published in the previous site JSON (site/public/data/details)",
+      "version": "c174d53",
+      "license": "Not stated: the code is not copied here",
+      "access_date": "2026-12-22",
+      "pending": false,
+      "role": "Protocol followed by sacatalogue.cps, and values used to check it (scripts/cps/compare_with_previous.py). Classification by Danilo Couto de Souza.",
+      "variables": [
+        "B, VTL, VTU, dir (3-hourly)"
+      ],
+      "transforms": [
+        "None: comparison only"
+      ],
+      "swell_path": null
     }
   }
 }
