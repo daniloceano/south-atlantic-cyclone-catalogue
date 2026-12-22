@@ -88,3 +88,37 @@ def classify(points: pd.DataFrame, clim: np.ndarray, step_h: int = STEP_H) -> pd
             "rate_classic", "rate_classic_max", "closed_start", "closed_end", "pressure_changes_meaning"]
     out[["closed_start", "closed_end"]] = out[["closed_start", "closed_end"]].astype("boolean")
     return out[cols].reset_index()
+
+
+def to_remeasure(rates: pd.DataFrame) -> pd.DataFrame:
+    """Windows of 1 or more whose pressure changes meaning: a pressure minimum at one end only."""
+    return rates[rates["closed_start"].ne(rates["closed_end"]) & rates["rate_relative"].ge(1)]
+
+
+def final_class(rates: pd.DataFrame, remeasured: pd.DataFrame, track_ids) -> pd.DataFrame:
+    """One row per cyclone, using only windows with the pressure measured in one way at both ends.
+
+    `remeasured`: `track_id`, `start` and `rate_centre` of every window of :func:`to_remeasure`. Those
+    windows count with `rate_centre`; the other windows that change meaning (below 1) are not used.
+    `basis` is "low" (pressure minimum at both ends) or "centre" (vorticity centre at both ends). A cyclone
+    whose windows all change meaning and are below 1 is not explosive and has no rate; one without any 24 h
+    window has no class (null).
+    """
+    keys = ["track_id", "start"]
+    need = to_remeasure(rates)[keys]
+    got = remeasured[[*keys, "rate_centre"]]
+    if len(need.merge(got.dropna())) != len(need):
+        raise ValueError("windows still to be measured again")
+    same = rates[rates["closed_start"].eq(rates["closed_end"])]
+    use = pd.concat([
+        same[[*keys, "rate_relative"]].rename(columns={"rate_relative": "rate"}).assign(
+            basis=np.where(same["closed_start"], "low", "centre")),
+        need.merge(got).rename(columns={"rate_centre": "rate"}).assign(basis="centre")]).sort_values(keys)
+    use = use.reset_index(drop=True)
+    best = use.loc[use.groupby("track_id")["rate"].idxmax()].set_index("track_id")
+    out = best.reindex(pd.Index(track_ids, name="track_id"))
+    has = out.index.isin(rates["track_id"])
+    out["explosive"] = out["rate"].ge(1).astype("boolean").where(has)
+    out["window_start"] = out.pop("start")
+    out["window_end"] = out["window_start"] + pd.Timedelta(hours=WINDOW_H)
+    return out[["explosive", "rate", "window_start", "window_end", "basis"]].reset_index()
