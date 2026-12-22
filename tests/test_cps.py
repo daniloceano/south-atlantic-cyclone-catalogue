@@ -103,7 +103,7 @@ def test_read_rows_decodes_only_the_blocks_it_needs(in_order):
 
     x = np.random.default_rng(1).normal(5e4, 1e3, (37, arco.NLAT, arco.NLON)).round(1).astype("<f4")
     body = numcodecs.Blosc(cname="lz4", blocksize=512 * 1024).encode(x)
-    n = -(-x.nbytes // (512 * 1024))
+    n = -(-x.nbytes // int(np.frombuffer(body[8:12], "<u4")[0]))  # Blosc may choose another block size
     starts = np.frombuffer(body[16:16 + 4 * n], "<i4")
     edges = np.append(np.sort(starts), len(body))
     blocks = [body[i:edges[np.searchsorted(edges, i) + 1]] for i in starts]
