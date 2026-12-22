@@ -105,8 +105,8 @@ a file holds the tracks that start in its month.
 | 4 | `lon_source` → `lon` | Longitude of the vorticity centre, 0..360 (normalised to −180..180 as for V4). |
 | 5 | `lat` | Latitude of the vorticity centre. |
 | 6 | `vor42` | T42 850 hPa relative vorticity, same convention and range as V4 (values of tracks present in both versions are identical). |
-| 7–9 | `mslp_lon_source`, `mslp_lat_source`, `mslp` | **Inferred** (file-name suffix `mslp`, values 914–1038): longitude (0..360), latitude and value (hPa) of the mean-sea-level-pressure minimum associated with the centre. Position = −999 where no minimum was found (the pressure value is present on every line). Stored unchanged. |
-| 10–12 | `wind10_lon_source`, `wind10_lat_source`, `wind10` | **Inferred** (suffix `10spd`, values on the 0.25° ERA5 grid, 2.9–43.8): longitude (0..360), latitude and value (m s⁻¹) of the maximum 10 m wind speed around the centre. Stored unchanged. |
+| 7–9 | `mslp_lon_source`, `mslp_lat_source`, `mslp` | **Inferred** (file-name suffix `mslp`, values 914–1038): longitude (0..360), latitude and value (hPa) of the mean-sea-level-pressure minimum associated with the centre. Position = −999 where no minimum was found; the value is then the pressure at the vorticity centre (checked against ERA5 on 214 points, [explosive.md](explosive.md)). Stored unchanged. |
+| 10–12 | `wind10_lon_source`, `wind10_lat_source`, `wind10` | **Inferred** (suffix `10spd`, values on the 0.25° ERA5 grid, 2.9–43.8): longitude (0..360), latitude and value (m s⁻¹) of the maximum 10 m wind speed within 6° of the centre (same check). Stored unchanged. |
 
 Columns 7–12 are kept in `catalogue_points.parquet` for later use; the selection uses
 only columns 1–6, exactly as for V4. They are **not** used by the site in this stage.
