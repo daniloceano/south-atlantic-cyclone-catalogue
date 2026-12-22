@@ -1,7 +1,26 @@
 # Explosive deepening
 
-Work in progress (front CM-08). This page holds what the pressure and wind columns of the track database mean
-and the test of the published criteria. **The criterion is not chosen yet**, and nothing here is in the catalogue.
+Work in progress (front CM-08): the criterion is chosen, the calculation is written and tested, and **it has not run on the
+catalogue yet**. The method below uses the `mslp` column as it is, which D. Couto de Souza has not confirmed yet; the alternative is to
+recalculate the pressure from ERA5.
+
+## Method
+
+Explosive: largest relative rate (Lim and Simmonds 2002, below) of 1 bergeron or more. Criterion chosen by D. Couto de Souza, 2026-12-22.
+Code: `src/sacatalogue/explosive.py`; run: `scripts/explosive/make_explosive.py`.
+
+- **Pressure and position:** `mslp`; position of the minimum or, where it is −999, the vorticity centre. No smoothing.
+- **Windows:** 24 h, starting at 00, 06, 12 and 18 UTC. The log also gives the count with a start at every hour. A cyclone without a whole
+  window has no class (null), which is not the same as "not explosive".
+- **Latitude:** mean of the five 6-hourly positions of the window.
+- **Climatology:** monthly mean of 1981–2020, one ERA5 field a day with the hour changing (14,610 fields), 1°, interpolated in space and
+  to the day: `config/mslp_climatology_1981-2020.npz`, made by `scripts/explosive/make_climatology.py`. Its two halves differ by 0.5 hPa
+  (median) and 1.8 hPa (95 %) between 20 and 70° S. Lim and Simmonds do not describe theirs.
+- **Kept for each cyclone:** largest relative rate with its window, pressures and latitude; classic rate of the same window and its largest value;
+  `pressure_changes_meaning`, true when only one end of the window has a pressure minimum (see the next section).
+
+On the 638 cyclones of the test below, with 6-hourly pressures and this climatology, 81 are explosive (87 with the first, coarser
+climatology), 9 of them with a change of meaning; 61 have a rate between 0.9 and 1.1, so the class of many cyclones is sensitive to small choices.
 
 ## What `mslp` and `wind10` hold
 
