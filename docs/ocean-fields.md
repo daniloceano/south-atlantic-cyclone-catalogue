@@ -42,6 +42,41 @@ Which percentile period the site uses, the reference period of the SST and the r
 links wind or waves to a cyclone are decisions recorded in the site repository
 (`docs/live/DECISIONS.md`).
 
+## Passage of a cyclone
+
+`passage/{wind025,waves}/{YYYY}.npz`, one file per year of the first 6-hourly position, made by
+the `passage` command from the two stores, the whole-year p95 and `catalogue_points.parquet`
+(code: [`src/sacatalogue/era5/passage.py`](../src/sacatalogue/era5/passage.py)). The rules were
+decided by Danilo de Souza on 2026-12-22; the site applies the same ones in the browser.
+
+- **Wind.** A place belongs to the cyclone at the 6-hourly times when it is within 1000 km of
+  the centre and no other cyclone of the catalogue is nearer.
+- **Waves (a first approximation).** Only waves beyond the place's p95. Each is traced back
+  along a great circle, against the mean direction, at the deep-water group speed *g T* / 4π of
+  the peak period *T*, 0 to 72 h in steps of 6 h. It belongs to the cyclone when one of these
+  earlier places was within 1000 km of the centre at that earlier time and no other cyclone was
+  nearer.
+
+| Array | Meaning |
+|---|---|
+| `track_id`, `first` | cyclone *i* has the entries `first[i]` to `first[i+1]` of the arrays below |
+| `cell` | `row * cols + column` on the store's grid |
+| `max` | strongest value of the cyclone at the place (code of the store) |
+| `steps` | times at which the wind or the waves of the place were the cyclone's |
+| `steps_p95` | of these, times beyond the whole-year p95 |
+| `steps_limits` | of these, times at or above each value of `limits` (m s⁻¹ or m) |
+
+One step stands for 6 h. Limits of the method: the mean direction and the peak period describe
+the whole sea, not one wave train; land in the way is ignored; waves of systems outside the
+catalogue can be included; one wave can belong to two cyclones, traced to each at a different
+time; and where the p95 of the waves is above a fixed limit, waves between the two are not
+counted. `limits` come from public sources listed in the site repository
+(`docs/live/CM-14/TASKS.md`, F8); 25 m s⁻¹ has no norm behind it.
+
+Checked on 2009 with preliminary percentiles: equal at every grid point to the site's code (wind:
+one cyclone; waves: eight). That year takes about half a minute per store and gives 8.2 MB for
+the wind and 0.7 MB for the waves.
+
 ## Limits to state next to the maps
 
 - ERA5 underestimates peak winds and small systems, also at 0.25°. The value is a mean
@@ -63,6 +98,7 @@ python scripts/era5/make_ocean_fields.py plan
 python scripts/era5/make_ocean_fields.py sample --store wind025       # also waves, sst
 python scripts/era5/make_ocean_fields.py run --conns 2 --max-mb-s 10  # in tmux; resumes
 python scripts/era5/make_ocean_fields.py check --store wind025        # then verify, climatology
+python scripts/era5/make_ocean_fields.py passage --store wind025      # also waves; after climatology
 ```
 
 `--max-mb-s` limits the mean read rate, to leave the network to other runs.

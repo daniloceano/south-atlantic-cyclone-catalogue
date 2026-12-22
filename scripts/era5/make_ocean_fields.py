@@ -11,6 +11,7 @@ Reads the public ARCO-ERA5 copy over HTTPS: no key, no CDS.
   python scripts/era5/make_ocean_fields.py check --store wind025
   python scripts/era5/make_ocean_fields.py verify --store wind025 --n-times 30
   python scripts/era5/make_ocean_fields.py climatology --store wind025
+  python scripts/era5/make_ocean_fields.py passage --store wind025 --points PATH/catalogue_points.parquet
 
 Outputs under ``--processed`` (default ``data/processed``):
 
@@ -18,6 +19,8 @@ Outputs under ``--processed`` (default ``data/processed``):
   {store}/meta.json                            grid, fields, encoding, times, source
   {store}/climatology/…                        percentiles (wind025 ws10, waves hs) or
                                                daily mean (sst), and climatology/meta.json
+  passage/{store}/{YYYY}.npz                   ``passage``: strongest value and durations of
+                                               each cyclone (docs/ocean-fields.md)
   ocean_work/{store}/                          progress.json, failed.jsonl, stats.jsonl
   ocean_checks.json                            results of ``check`` and ``verify``
   ocean_sample/                                ``sample`` only
@@ -30,12 +33,14 @@ range read from ``catalogue_points.parquet``.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +48,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from sacatalogue.era5 import ocean as oc  # noqa: E402
+from sacatalogue.era5 import passage as ps  # noqa: E402
 from sacatalogue.era5.encoding import FORMAT, NODATA, write_atomic  # noqa: E402
 
 PERCENTILES = [90, 95, 99]
@@ -361,9 +367,79 @@ def cmd_climatology(args):
     print(json.dumps({k: res[k] for k in ("kind", "field", "years", "times")}))
 
 
+def load_tracks(path: Path) -> tuple[dict[int, dict], dict[datetime, list]]:
+    """Centres at the 6-hourly times: per cyclone, and per time with the cyclone's id."""
+    import pandas as pd
+    d = pd.read_parquet(path, columns=["track_id", "time", "lat", "lon"])
+    d = d[(d.time.dt.hour % ps.STEP_HOURS == 0) & (d.time.dt.minute == 0) & (d.time.dt.second == 0)]
+    tracks: dict[int, dict] = {}
+    at: dict[datetime, list] = {}
+    for i, t, la, lo in zip(d.track_id.tolist(), d.time.dt.to_pydatetime(), d.lat.tolist(), d.lon.tolist()):
+        tracks.setdefault(i, {})[t] = (la, lo)
+        at.setdefault(t, []).append((i, (la, lo)))
+    return tracks, at
+
+
+def passage_year(args, store: str, year: int, tracks: dict, at: dict) -> dict:
+    """All cyclones with their first 6-hourly time in ``year``, in one file."""
+    f, g = oc.STORES[store]["fields"], oc.grid_meta(store)
+    field, shape = ps.FIELD[store], (g["rows"], g["cols"])
+    lat, lon = np.meshgrid(g["lat_first"] + g["dlat"] * np.arange(shape[0]),
+                           g["lon_first"] + g["dlon"] * np.arange(shape[1]), indexing="ij")
+    p95 = oc.unpack((args.processed / store / "climatology" / f"{field}_p95_00.i16.gz").read_bytes(), *shape)
+    limits = [int(np.ceil(x / f[field]["step"] - 1e-6)) for x in ps.LIMITS[store]]
+    lost: set[str] = set()
+
+    @lru_cache(maxsize=600 if store == "waves" else 150)
+    def read(name, t):
+        p = args.processed / oc.rel_path(store, name, t)
+        if not p.exists():
+            lost.add(f"{t:%Y%m%d%H}")
+            return None
+        c = oc.unpack(p.read_bytes(), *shape)
+        return c if name == field else oc.decode(c, f[name]["offset"], f[name]["step"])
+
+    mine = sorted((k for k, v in tracks.items() if min(v).year == year), key=lambda k: min(tracks[k]))
+    parts = []
+    for k in mine:
+        others = {t: [c for i, c in at[t] if i != k] for t in tracks[k]}
+        parts.append(ps.passage(store, tracks[k], others, read, p95, lat, lon, limits))
+    names = ("cell", "max", "steps", "steps_p95", "steps_limits")
+    arrays = {n: np.concatenate([p[n] for p in parts], axis=-1) for n in names} if parts else {}
+    first = np.cumsum([0] + [len(p["cell"]) for p in parts])
+    buf = io.BytesIO()
+    np.savez_compressed(buf, track_id=np.array(mine, "int64"), first=first.astype("int64"),
+                        limits=np.array(ps.LIMITS[store]), **arrays)
+    write_atomic(args.processed / "passage" / store / f"{year}.npz", buf.getvalue())
+    return {"year": year, "cyclones": len(mine), "without_any_place": int((np.diff(first) == 0).sum()),
+            "places": int(first[-1]), "MB": round(len(buf.getvalue()) / 1e6, 1), "times_missing": sorted(lost)}
+
+
+def cmd_passage(args):
+    """Strongest wind or waves and durations of every cyclone (rules: ``era5/passage.py``)."""
+    s = one_store(args)
+    if s not in ps.FIELD:
+        raise SystemExit("passage: only wind025 and waves")
+    tracks, at = load_tracks(args.points or args.processed / "catalogue_points.parquet")
+    y0, y1 = args.years or (min(min(v).year for v in tracks.values()), max(min(v).year for v in tracks.values()))
+    res = []
+    for y in range(y0, y1 + 1):
+        res.append(passage_year(args, s, y, tracks, at))
+        print(json.dumps(res[-1]), flush=True)
+    f, field = oc.STORES[s]["fields"], ps.FIELD[s]
+    meta = {"path": f"passage/{s}/{{YYYY}}.npz", "field": field, "units": f[field]["units"], "grid": oc.grid_meta(s),
+            "max": f"code; value = {f[field]['offset']} + {f[field]['step']} * code",
+            "layout": "cyclone i has the entries first[i] to first[i + 1] of cell, max, steps, steps_p95 and "
+                      "steps_limits[limit]; cell = row * cols + column; one step = 6 h",
+            "rules": "docs/ocean-fields.md, Passage of a cyclone", "years": res,
+            "generated_by": "scripts/era5/make_ocean_fields.py passage", "generated_at": now_iso()}
+    write_atomic(args.processed / "passage" / s / "meta.json", (json.dumps(meta, indent=1) + "\n").encode())
+
+
 def main(argv=None):
     cmds = {"plan": cmd_plan, "sample": cmd_sample, "run": cmd_run, "progress": cmd_progress,
-            "check": cmd_check, "verify": cmd_verify, "climatology": cmd_climatology}
+            "check": cmd_check, "verify": cmd_verify, "climatology": cmd_climatology,
+            "passage": cmd_passage}
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=list(cmds))
     ap.add_argument("--store", choices=list(oc.STORES), help="default: all (plan, sample, run, progress)")
@@ -375,7 +451,9 @@ def main(argv=None):
     ap.add_argument("--n-times", type=int, default=30, help="sample, verify: times read")
     ap.add_argument("--n-decode", type=int, default=2000, help="check: random times decoded")
     ap.add_argument("--years", type=int, nargs=2, metavar=("Y0", "Y1"),
-                    help="climatology: period (default: whole catalogue for wind and waves, 1991 2020 for sst)")
+                    help="climatology: period (default: whole catalogue for wind and waves, 1991 2020 for sst); "
+                         "passage: years of genesis (default: all)")
+    ap.add_argument("--points", type=Path, help="passage: catalogue_points.parquet, when not in --processed")
     ap.add_argument("--seed", type=int, default=20261222)
     ap.add_argument("--log-every", type=int, default=200)
     args = ap.parse_args(argv)
