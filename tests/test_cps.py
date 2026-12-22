@@ -86,3 +86,52 @@ def test_running_mean():
     assert smooth.running_mean([1.0, nan], 1)[0] == 1 and np.isnan(smooth.running_mean([nan, nan])).all()
     with pytest.raises(ValueError):
         smooth.running_mean([1, 2], 2)
+
+
+def test_box_must_hold_the_circle_in_longitude():
+    with pytest.raises(ValueError):
+        cps.parameters(field(lambda p: 1.0), LAT, LON, LAT0, -58.0, None)
+
+
+def test_read_rows_decodes_only_the_blocks_it_needs():
+    numcodecs = pytest.importorskip("numcodecs")
+    pytest.importorskip("requests")
+    from datetime import datetime
+
+    from sacatalogue.cps import arco
+
+    x = np.random.default_rng(1).normal(5e4, 1e3, (37, arco.NLAT, arco.NLON)).round(1).astype("<f4")
+    body = numcodecs.Blosc(cname="lz4", blocksize=512 * 1024).encode(x)
+
+    class Session:
+        sent = 0
+
+        def get(self, url, headers, timeout):
+            a, b = map(int, headers["Range"][6:].split("-"))
+            Session.sent += b - a + 1
+
+            class Answer:
+                status_code = 206
+                content = body[a:b + 1]
+
+                def raise_for_status(self):
+                    pass
+            return Answer()
+
+    z, lat, n = arco.read_rows(datetime(2000, 1, 1, 3), -61.3, -40, Session())
+    rows = ((90 - lat) / 0.25).astype(int)
+    assert lat[0] >= -40 and lat[-1] <= -61.3 and n == Session.sent < len(body) / 3
+    levels = [arco.ALL_LEVELS.index(p) for p in cps.LEVELS]
+    assert np.array_equal(z, x[levels][:, rows] / cps.G)
+
+
+@pytest.mark.parametrize("lat0, lon0", [(-40, 10), (-60, 179.9), (-75, -179), (-86.5, 100)])
+def test_cut_holds_the_circle(lat0, lon0):
+    from sacatalogue.cps import arco
+
+    lat = 90 - np.arange(400, 721) * 0.25
+    lon = np.arange(arco.NLON) * 0.25
+    z = np.broadcast_to(np.cos(np.radians(lon)), (len(cps.LEVELS), lat.size, lon.size))
+    box, la, lo = arco.cut(z, lat, lat0, lon0, cps.RADIUS_KM)
+    assert np.allclose(box[0, 0], np.cos(np.radians(lo)))  # values follow their longitudes
+    cps.parameters(box, la, lo, lat0, lon0, (50.0, -20.0))  # raises if the circle is cut

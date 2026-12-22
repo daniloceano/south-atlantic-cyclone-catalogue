@@ -64,3 +64,94 @@ def box(t: datetime, lat0: float, lon0: float, cache: Path) -> tuple[np.ndarray,
         tmp.rename(f)
     d = np.load(f)
     return d["z"], d["lat"], d["lon"]
+
+
+# --- Only the latitudes in use ---------------------------------------------------------
+#
+# A chunk is one Blosc buffer made of independent blocks (512 KB of values, 91 rows of one
+# level). The offsets of the blocks are at the start of the buffer, so the blocks that hold
+# some levels and rows can be asked for by byte range and decoded one by one.
+
+NLAT, NLON = 721, 1440
+VALUES = len(ALL_LEVELS) * NLAT * NLON
+
+
+def half_width(lat0: float, radius_km: float) -> float:
+    """Degrees of longitude that hold the circle on both sides (180 = the whole parallel)."""
+    edge = abs(lat0) + np.degrees(radius_km / 6371.0) + 0.3
+    if edge >= 89:
+        return 180.0
+    return min(180.0, radius_km / (111.0 * np.cos(np.radians(edge))) + 0.5)
+
+
+def _get(session, url: str, first: int, last: int, retries: int = 6) -> bytes:
+    import requests
+
+    for k in range(retries):
+        try:
+            r = session.get(url, headers={"Range": f"bytes={first}-{last}"}, timeout=120)
+            r.raise_for_status()
+            if r.status_code != 206 or len(r.content) != last - first + 1:
+                raise requests.RequestException(f"range answer {r.status_code}, {len(r.content)} bytes")
+            return r.content
+        except requests.RequestException:
+            if k == retries - 1:
+                raise
+            time.sleep(2 ** k)
+    raise AssertionError
+
+
+def read_rows(t: datetime, south: float, north: float, session, conns: int = 4) -> tuple[np.ndarray, np.ndarray, int]:
+    """Height (m) on LEVELS for the rows from `north` to `south`: z, latitudes, bytes read."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from numcodecs import Blosc
+
+    h = (t - T0).total_seconds() / 3600
+    if h % 1:
+        raise ValueError(f"{t} is not a whole hour")
+    url = URL.format(i=int(h))
+    r0, r1 = max(int(np.floor((90 - north) / 0.25)), 0), min(int(np.ceil((90 - south) / 0.25)), NLAT - 1)
+    head = _get(session, url, 0, 16383)
+    nbytes, size, cbytes = (int(x) for x in np.frombuffer(head[4:16], "<u4"))
+    n = -(-nbytes // size)
+    if nbytes != VALUES * 4 or head[3] != 4 or 16 + 4 * n > len(head) or head[2] & 2:
+        raise ValueError(f"{url}: unexpected Blosc layout")
+    starts = np.frombuffer(head[16:16 + 4 * n], "<i4").astype(int)
+    if np.any(np.diff(starts) <= 0):
+        raise ValueError(f"{url}: blocks out of order")
+    ends = np.append(starts[1:], cbytes)
+    spans = []  # (first value, last value) of each level
+    for p in LEVELS:
+        base = ALL_LEVELS.index(p) * NLAT
+        spans.append(((base + r0) * NLON, (base + r1 + 1) * NLON))
+    per = size // 4
+    groups = [(a // per, (b - 1) // per) for a, b in spans]
+    with ThreadPoolExecutor(conns) as ex:
+        bodies = list(ex.map(lambda g: _get(session, url, int(starts[g[0]]), int(ends[g[1]]) - 1), groups))
+
+    out = np.empty((len(LEVELS), r1 - r0 + 1, NLON), "f4")
+    codec = Blosc()
+    for k, ((a, b), (g0, g1), body) in enumerate(zip(spans, groups, bodies)):
+        parts = []
+        for g in range(g0, g1 + 1):
+            block = body[starts[g] - starts[g0]:ends[g] - starts[g0]]
+            raw = min(size, nbytes - g * size)
+            # A buffer with this block only: same flags, one offset (20).
+            one = head[:4] + np.array([raw, size if raw == size else raw, 20 + len(block), 20], "<u4").tobytes() + block
+            parts.append(np.frombuffer(codec.decode(one), "<f4"))
+        v = np.concatenate(parts)
+        out[k] = v[a - g0 * per:b - g0 * per].reshape(-1, NLON)
+    return out / G, 90 - np.arange(r0, r1 + 1) * 0.25, len(head) + sum(map(len, bodies))
+
+
+def cut(z: np.ndarray, lat: np.ndarray, lat0: float, lon0: float, radius_km: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Box that holds the circle, from the rows given by `read_rows`."""
+    reach = np.degrees(radius_km / 6371.0) + 0.5
+    rows = np.where(np.abs(lat - lat0) <= reach)[0]
+    half = half_width(lat0, radius_km)
+    if half >= 180:
+        cols = np.arange(NLON)
+    else:
+        cols = np.arange(int(np.floor((lon0 - half) / 0.25)), int(np.ceil((lon0 + half) / 0.25)) + 1)
+    return z[:, rows][:, :, cols % NLON], lat[rows], cols * 0.25

@@ -52,6 +52,9 @@ def parameters(z: np.ndarray, lat: np.ndarray, lon: np.ndarray, lat0: float, lon
     reach = np.degrees(radius_km / EARTH_KM)
     if lat.min() > max(lat0 - reach, -90) or lat.max() < lat0 + reach:
         raise ValueError("the box does not hold the whole circle")
+    whole_parallel = np.ptp(np.asarray(lon)) >= 359
+    if not whole_parallel and (inside[:, 0].any() or inside[:, -1].any()):
+        raise ValueError("the box does not hold the whole circle")
     dz = np.ptp(z[:, inside], axis=1)
 
     def slope(levels: tuple[int, ...]) -> float:
@@ -65,6 +68,8 @@ def parameters(z: np.ndarray, lat: np.ndarray, lon: np.ndarray, lat0: float, lon
         y = (la - lat0) * KM_PER_DEG
         right = move[0] * y - move[1] * x < 0  # clockwise from the motion
         near = np.hypot(x, y) <= radius_km
+        if not whole_parallel and (near[:, 0].any() or near[:, -1].any()):
+            raise ValueError("the box does not hold the whole circle")
         h = -1.0 if lat0 < 0 else 1.0
         b = h * float(thick[near & right].mean() - thick[near & ~right].mean())
     return {"B": b, "VTL": slope(LOWER), "VTU": slope(UPPER)}

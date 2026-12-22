@@ -1,7 +1,7 @@
 # Cyclone Phase Space (front CM-07)
 
-Thermal structure of a cyclone at each time, by Hart (2003). **Status: method compared with the
-previous data and tested on the 19 notable cyclones; not yet applied to the catalogue.**
+Thermal structure of a cyclone at each time, by Hart (2003). **Status: method approved by Danilo
+(2026-12-22) and used for the 19 notable cyclones; the run over the catalogue is ready and not started.**
 
 Code: [`src/sacatalogue/cps/`](../src/sacatalogue/cps/), [`scripts/cps/`](../scripts/cps/). Tests:
 [`tests/test_cps.py`](../tests/test_cps.py). Provenance: `metadata/sources.json` →
@@ -110,6 +110,26 @@ are the same within 0.1 points for the first column):
 
 A longer mean makes it easier to hold a class for 36 h: the mean and the 36 h rule are not independent. No guard
 against warm seclusions is applied in this table, so these are not counts of subtropical or tropical cyclones.
+
+## The whole catalogue
+
+`scripts/cps/make_cps.py` (`plan`, `sample`, `run`, `progress`, `assemble`, `check`) → `data/processed/catalogue_cps.parquet`.
+
+- **Times:** 00, 03, … 21 UTC of every track, at the track position. The previous data started at the genesis hour of each
+  cyclone; fixed hours share the ERA5 fields among cyclones. The motion comes from the position 3 h before, so B is missing at the
+  first time, which then takes the mean of its neighbours.
+- **Reading:** only the parts of each ERA5 file that hold the levels and latitudes in use, by byte range
+  (`arco.read_rows`): 11 to 17 MB instead of about 80 MB per time, with identical values. About 1.6 TB for 1979–2021.
+- **Everywhere on the globe:** cyclones that cross 180° and those near the pole are computed like the others (the box grows to
+  the whole parallel).
+- **Columns:** `track_id`, `time`, `lat`, `lon`; `B`, `VTL`, `VTU` as computed; `*_mean3` after the running mean; `cps_class`, the class of
+  that time, **not** the type of the cyclone. The 36 h rule and the warm-seclusion guards are not applied here.
+- **Caution:** over high ground (Andes, Antarctica) the 900 hPa level is below the surface, where ERA5 extrapolates.
+
+Test (2026-12-22), 18 cyclones of 2003 and 2019 that began at a multiple of 3 h, and two artificial tracks (across 180° and at
+86.5° S): in the 598 times shared with the previous CPS, VTL and VTU agree within 0.05 and B within 0.03 m, except two times (0.03 and
+1.5 m; the test positions are rounded to 0.01°, which turns the direction of an almost stationary cyclone). A run killed half
+way and restarted gives the same table.
 
 ## References
 
