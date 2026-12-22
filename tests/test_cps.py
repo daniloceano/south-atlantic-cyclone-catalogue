@@ -93,7 +93,8 @@ def test_box_must_hold_the_circle_in_longitude():
         cps.parameters(field(lambda p: 1.0), LAT, LON, LAT0, -58.0, None)
 
 
-def test_read_rows_decodes_only_the_blocks_it_needs():
+@pytest.mark.parametrize("in_order", [True, False])  # several compression threads may write them in any order
+def test_read_rows_decodes_only_the_blocks_it_needs(in_order):
     numcodecs = pytest.importorskip("numcodecs")
     pytest.importorskip("requests")
     from datetime import datetime
@@ -102,6 +103,15 @@ def test_read_rows_decodes_only_the_blocks_it_needs():
 
     x = np.random.default_rng(1).normal(5e4, 1e3, (37, arco.NLAT, arco.NLON)).round(1).astype("<f4")
     body = numcodecs.Blosc(cname="lz4", blocksize=512 * 1024).encode(x)
+    n = -(-x.nbytes // (512 * 1024))
+    starts = np.frombuffer(body[16:16 + 4 * n], "<i4")
+    edges = np.append(np.sort(starts), len(body))
+    blocks = [body[i:edges[np.searchsorted(edges, i) + 1]] for i in starts]
+    order = np.arange(n) if in_order else np.random.default_rng(2).permutation(n)
+    offsets = np.empty(n, "<i4")
+    offsets[order] = 16 + 4 * n + np.cumsum([0] + [len(blocks[k]) for k in order[:-1]])
+    body = body[:16] + offsets.tobytes() + b"".join(blocks[k] for k in order)
+    assert np.array_equal(np.frombuffer(numcodecs.Blosc().decode(body), "<f4"), x.ravel())  # still a valid file
 
     class Session:
         sent = 0
