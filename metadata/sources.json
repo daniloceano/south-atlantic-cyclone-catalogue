@@ -1503,6 +1503,40 @@
         "B = B_left - B_right; missing-value code of the first time removed"
       ],
       "swell_path": null
+    },
+    "era5_arco_0p25_37lev": {
+      "kind": "data",
+      "name": "ERA5 hourly data on pressure levels, 0.25 deg, 37 levels — ARCO-ERA5 copy (Google Cloud public dataset)",
+      "authors": [
+        "Hersbach, H.",
+        "Bell, B.",
+        "Berrisford, P.",
+        "et al. (ECMWF / Copernicus Climate Change Service)"
+      ],
+      "year": 2020,
+      "doi": "10.1002/qj.3803",
+      "doi_note": "ERA5 description paper (Hersbach et al. 2020, QJRMS 146, 1999-2049). CDS dataset: 10.24381/cds.bd0915c6 (pressure levels). Cloud copy: Carver, R. W. and Merose, A. (2023), ARCO-ERA5: An Analysis-Ready Cloud-Optimized Reanalysis Dataset, 22nd Conf. on AI for Env. Science, AMS, 4A.1.",
+      "url": "https://github.com/google-research/arco-era5",
+      "repository": "Google Cloud public dataset gcp-public-data-arco-era5, store ar/full_37-1h-0p25deg-chunk-1.zarr-v3 (Zarr v2 format, anonymous HTTPS at storage.googleapis.com); one Blosc/LZ4 chunk per variable and hour, 37 levels x 721 x 1440 float32",
+      "version": "store as read from 2026-12-22 (attributes: last_updated 2026-12-22, valid_time 1940-01-01 to 2026-09-30, ERA5T to 2026-12-16); ETag of every chunk read is recorded in the run root",
+      "license": "ERA5: Licence to use Copernicus Products, replaced for Climate Data Store products by CC-BY 4.0 on 2025-07-02 (ECMWF forum notice); ARCO-ERA5 README: use under the Copernicus licence terms, acknowledge C3S and cite ARCO-ERA5 and ERA5. Required notice: 'Contains modified Copernicus Climate Change Service information [year]. Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.'",
+      "access_date": "2026-12-22",
+      "pending": false,
+      "role": "Second ERA5 source of the Lorenz Energy Cycle run for this catalogue (front CM-06), next to the CDS API; the product states the source of each cyclone.",
+      "variables": [
+        "temperature (K) -> t",
+        "geopotential (m2 s-2) -> z",
+        "vertical_velocity (Pa s-1) -> w",
+        "u_component_of_wind, v_component_of_wind (m s-1) -> u, v"
+      ],
+      "transforms": [
+        "3-hourly times of each track; track latitude and longitude range plus 15 deg, whole degrees (the box of the CDS request)",
+        "No interpolation, unit change or packing: float32 values as stored; levels reordered 1000 to 1 hPa and longitudes labelled -180 to 180, as in the CDS files"
+      ],
+      "access": "No key or account (no CDS API). Read with scripts/lec_climatology_rerun/arco_extract.py in daniloceano/lec-climatology-rerun",
+      "swell_path": "/p1-swell/danilocs/lec_catalogue_v1/ (arco/times.jsonl: chunk ETags and bytes per time; provenance/<track_id>.json: source per cyclone). The fields are deleted after each cyclone is computed and validated.",
+      "files": null,
+      "measured": "2026-12-22 against CDS files of 3 cyclones (1980, 2015, 2020; 2 times each, 37 levels): differences of rounding size only (max 0.0007 K, 0.002 m s-1, 0.0002 Pa s-1, 0.6 m2 s-2)"
     }
   }
 }
