@@ -1447,7 +1447,7 @@
       "role": "Input of the Cyclone Phase Space parameters (front CM-07, docs/cps.md). First use: the 19 notable cyclones of the site and a comparison with the previous CPS. Mean sea level pressure and 10 m wind: test of the explosive-deepening criteria and check of the columns mslp and wind10 (front CM-08, docs/explosive.md).",
       "variables": [
         "geopotential (m2 s-2) on 300 to 900 hPa every 50 hPa -> geopotential height (m, z / 9.80665)",
-        "mean_sea_level_pressure (Pa -> hPa): 6-hourly for 1985, 1995, 2005 and 2015; three fields a month of 1981-2020 for the climatology of the test",
+        "mean_sea_level_pressure (Pa -> hPa): 6-hourly for 1985, 1995, 2005 and 2015; three fields a month of 1981-2020 for the climatology of the test; one field a day of 1981-2020 for the climatology in config/mslp_climatology_1981-2020.npz",
         "10m_u_component_of_wind, 10m_v_component_of_wind (m s-1): hours of the four test tracks"
       ],
       "transforms": [
