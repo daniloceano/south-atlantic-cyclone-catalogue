@@ -1,8 +1,8 @@
 # Explosive deepening
 
-Work in progress (front CM-08): the criterion is chosen, the calculation is written and tested, and **it has not run on the
-catalogue yet**. The method uses the `mslp` column as it is and flags the doubtful cyclones (D. Couto de Souza, 2026-12-22); whether to
-recalculate the pressure from ERA5 is to be reviewed later.
+Work in progress (front CM-08): calculated for the catalogue on 2026-12-22, not on the site yet. The method uses the `mslp`
+column as it is and flags the doubtful cyclones (D. Couto de Souza, 2026-12-22); whether to recalculate the pressure from ERA5 is to be
+reviewed later.
 
 ## Method
 
@@ -21,6 +21,21 @@ Code: `src/sacatalogue/explosive.py`; run: `scripts/explosive/make_explosive.py`
 
 On the 638 cyclones of the test below, with 6-hourly pressures and this climatology, 81 are explosive (87 with the first, coarser
 climatology), 9 of them with a change of meaning; 61 have a rate between 0.9 and 1.1, so the class of many cyclones is sensitive to small choices.
+
+## Result for the catalogue (2026-12-22)
+
+2,871 of 25,508 cyclones are explosive (11.3 %); 1,124 have no whole window. Most in July (351), fewest in January (149). Report: site
+repository, `docs/live/CM-08/RUN_01_REPORT.md`.
+
+- **995 of the 2,871 (35 %) have a change of meaning**, against 9 of 81 in the test. The database finds no closed low at about a quarter of its
+  points (76 of 300 sampled), the simple search of the test at 12 %, so the test underestimated the problem.
+- The flag alone says little about the class: many flagged cyclones are far above 1. `make_explosive.py doubtful` therefore measures the pressure
+  **at the vorticity centre at both ends** for each flagged cyclone (`confirmed` when that rate is 1 or more too), and the lowest value within 5° as a
+  second reading. In the test: 5 of 9 confirmed. Not run on the catalogue yet.
+- **The number is high against published ones and is not validated yet.** Lim and Simmonds (2002) count 26 a year in the whole
+  hemisphere, with 2.5° data and windows from 00 UTC only; here there are about 68 a year. Andrade et al. (2024) find 271 and 299 in 2010–2020 in their box with
+  the classic criterion; 436 here with the relative one. `make_explosive.py compare` gives counts under conventions closer to theirs.
+- With a window start at every hour there would be 3,475.
 
 ## What `mslp` and `wind10` hold
 

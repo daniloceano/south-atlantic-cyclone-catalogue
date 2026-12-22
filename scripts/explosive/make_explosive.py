@@ -6,6 +6,10 @@ Reads catalogue_points.parquet; no download except in `verify`. Writes next to i
 
   python make_explosive.py run --processed DIR
   python make_explosive.py verify --processed DIR --points 300     columns against ERA5 (about 2 GB)
+  python make_explosive.py doubtful --processed DIR                flagged cyclones measured again (about 4 GB)
+  python make_explosive.py compare --processed DIR                 counts as in published climatologies
+
+`doubtful` writes explosive_doubtful.parquet and `compare` explosive_compare.json; neither changes the class.
 """
 import argparse
 import json
@@ -94,10 +98,80 @@ def verify(processed: Path, n: int) -> None:
         print(g.drop(columns=["track_id", "time", "closed"]).describe(percentiles=[.05, .5, .95]).T.round(3).to_string())
 
 
+def doubtful(processed: Path) -> None:
+    """Flagged explosive cyclones: both ends of the window measured in the same way, from ERA5.
+
+    `rate_centre`: pressure at the vorticity centre at both ends. `rate_min5`: lowest pressure within
+    5 deg at both ends (may take a neighbouring low). `confirmed`: `rate_centre` is 1 or more too.
+    """
+    from era5_surface import angular_distance, read_field
+
+    d = pd.read_parquet(processed / "catalogue_explosive.parquet")
+    d = d[d["explosive"].fillna(False).astype(bool) & d["pressure_changes_meaning"].fillna(False).astype(bool)]
+    points = pd.read_parquet(processed / "catalogue_points.parquet", columns=["track_id", "time", "lon", "lat"])
+    clim = ex.load_climatology()
+    ends = pd.concat([d[["track_id", c]].rename(columns={c: "time"}).assign(end=c) for c in ("window_start", "window_end")])
+    ends = ends.merge(points, on=["track_id", "time"], how="left", validate="one_to_one")
+    if ends["lat"].isna().any():
+        raise ValueError("window ends without a track point")
+
+    def one(item):
+        t, group = item
+        p = read_field("mean_sea_level_pressure", t) / 100
+        rows = []
+        for r in group.itertuples():
+            a = angular_distance(r.lat, r.lon)
+            near = np.where(a <= 5, p, np.inf)
+            j, i = np.unravel_index(near.argmin(), near.shape)
+            rows.append((r.track_id, r.end, p.flat[a.argmin()], near[j, i], 90 - j * 0.25, i * 0.25))
+        return rows
+
+    with ThreadPoolExecutor(4) as pool:
+        rows = [r for part in pool.map(one, ends.groupby("time")) for r in part]
+    ends = ends.merge(pd.DataFrame(rows, columns=["track_id", "end", "centre", "min5", "lat5", "lon5"]), on=["track_id", "end"])
+    ends["x_centre"] = ends["centre"] - ex.climatological_pressure(clim, ends["time"], ends["lat"], ends["lon"])
+    ends["x_min5"] = ends["min5"] - ex.climatological_pressure(clim, ends["time"], ends["lat5"], ends["lon5"])
+    w = ends.pivot(index="track_id", columns="end", values=["x_centre", "x_min5"])
+    out = d.set_index("track_id")[["rate_relative", "window_start", "mean_lat", "closed_start"]]
+    scale = np.sin(np.radians(60)) / np.sin(np.radians(out["mean_lat"].abs())) / ex.WINDOW_H
+    for k in ("centre", "min5"):
+        out[f"rate_{k}"] = (w[f"x_{k}", "window_start"] - w[f"x_{k}", "window_end"]) * scale
+    out["confirmed"] = out["rate_centre"].ge(1)
+    out.reset_index().to_parquet(processed / "explosive_doubtful.parquet", index=False)
+    print(json.dumps({"flagged": len(out), "low_missing_at_start": int((~out["closed_start"].astype(bool)).sum()),
+                      "confirmed": int(out["confirmed"].sum()), "min5_1_or_more": int(out["rate_min5"].ge(1).sum()),
+                      "neither": int((out["rate_centre"].lt(1) & out["rate_min5"].lt(1)).sum()),
+                      "rate_minus_rate_centre": (out["rate_relative"] - out["rate_centre"]).describe().round(3).to_dict()}, indent=1))
+
+
+def compare(processed: Path) -> None:
+    """Counts closer to the conventions of Lim and Simmonds (2002) and Andrade et al. (2024)."""
+    points = pd.read_parquet(processed / "catalogue_points.parquet", columns=COLUMNS).sort_values(
+        ["track_id", "time"], kind="stable")
+    rates = ex.deepening_rates(points, ex.load_climatology())
+    rates = rates.merge(points[["track_id", "time", "lon", "lat"]], left_on=["track_id", "start"], right_on=["track_id", "time"])
+    box = rates["lat"].between(-60, -15) & rates["lon"].between(-75, -10) & rates["start"].dt.year.between(2010, 2020)
+    inside = (points["lat"].between(-60, -15) & points["lon"].between(-75, -10) & points["time"].dt.year.between(2010, 2020))
+    closed = rates["closed_start"] & rates["closed_end"]
+    midnight = rates["start"].dt.hour.eq(0)
+    out = {"andrade_box_2010_2020": {"cyclones_with_a_point_inside": int(points.loc[inside, "track_id"].nunique())}}
+    for name in ("relative", "classic"):
+        on = rates[f"rate_{name}"].ge(1)
+        n = lambda m: int(rates.loc[m, "track_id"].nunique())  # noqa: E731
+        out[name] = {"all": n(on), "windows_from_00_utc": n(on & midnight), "closed_low_at_both_ends": n(on & closed),
+                     "closed_low_at_both_ends_from_00_utc": n(on & closed & midnight),
+                     "andrade_box": n(on & box), "andrade_box_closed_low_at_both_ends": n(on & box & closed)}
+    (processed / "explosive_compare.json").write_text(json.dumps(out, indent=1) + "\n")
+    print(json.dumps(out, indent=1))
+
+
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("step", choices=["run", "verify"])
+    a.add_argument("step", choices=["run", "verify", "doubtful", "compare"])
     a.add_argument("--processed", type=Path, default=ROOT / "data/processed")
     a.add_argument("--points", type=int, default=300)
     a = a.parse_args()
-    run(a.processed) if a.step == "run" else verify(a.processed, a.points)
+    if a.step == "verify":
+        verify(a.processed, a.points)
+    else:
+        {"run": run, "doubtful": doubtful, "compare": compare}[a.step](a.processed)
