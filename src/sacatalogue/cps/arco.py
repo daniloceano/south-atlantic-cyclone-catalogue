@@ -101,6 +101,17 @@ def _get(session, url: str, first: int, last: int, retries: int = 6) -> bytes:
     raise AssertionError
 
 
+def _merge(blocks: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Byte ranges [first, end) that hold the blocks, joining the ones that touch."""
+    out: list[tuple[int, int]] = []
+    for a, b in sorted(blocks):
+        if out and out[-1][1] == a:
+            out[-1] = (out[-1][0], b)
+        else:
+            out.append((a, b))
+    return out
+
+
 def read_rows(t: datetime, south: float, north: float, session, conns: int = 4) -> tuple[np.ndarray, np.ndarray, int]:
     """Height (m) on LEVELS for the rows from `north` to `south`: z, latitudes, bytes read."""
     from concurrent.futures import ThreadPoolExecutor
@@ -118,9 +129,12 @@ def read_rows(t: datetime, south: float, north: float, session, conns: int = 4) 
     if nbytes != VALUES * 4 or head[3] != 4 or 16 + 4 * n > len(head) or head[2] & 2:
         raise ValueError(f"{url}: unexpected Blosc layout")
     starts = np.frombuffer(head[16:16 + 4 * n], "<i4").astype(int)
-    if np.any(np.diff(starts) <= 0):
-        raise ValueError(f"{url}: blocks out of order")
-    ends = np.append(starts[1:], cbytes)
+    # Several compression threads may write the blocks in any order: a block ends where the
+    # next one in the file starts, which is not always the next one in the data.
+    edges = np.append(np.sort(starts), cbytes)
+    if edges[0] < 16 + 4 * n or np.any(np.diff(edges) <= 0):
+        raise ValueError(f"{url}: unexpected Blosc layout")
+    ends = edges[np.searchsorted(edges, starts) + 1]
     spans = []  # (first value, last value) of each level
     for p in LEVELS:
         base = ALL_LEVELS.index(p) * NLAT
@@ -128,21 +142,26 @@ def read_rows(t: datetime, south: float, north: float, session, conns: int = 4) 
     per = size // 4
     groups = [(a // per, (b - 1) // per) for a, b in spans]
     with ThreadPoolExecutor(conns) as ex:
-        bodies = list(ex.map(lambda g: _get(session, url, int(starts[g[0]]), int(ends[g[1]]) - 1), groups))
+        ranges = _merge([(int(starts[g]), int(ends[g])) for g in sorted({g for a, b in groups for g in range(a, b + 1)})])
+        bodies = dict(zip(ranges, ex.map(lambda x: _get(session, url, x[0], x[1] - 1), ranges)))
+
+    def block_of(g: int) -> bytes:
+        first, last = next(x for x in ranges if x[0] <= starts[g] < x[1])
+        return bodies[first, last][starts[g] - first:ends[g] - first]
 
     out = np.empty((len(LEVELS), r1 - r0 + 1, NLON), "f4")
     codec = Blosc()
-    for k, ((a, b), (g0, g1), body) in enumerate(zip(spans, groups, bodies)):
+    for k, ((a, b), (g0, g1)) in enumerate(zip(spans, groups)):
         parts = []
         for g in range(g0, g1 + 1):
-            block = body[starts[g] - starts[g0]:ends[g] - starts[g0]]
+            block = block_of(g)
             raw = min(size, nbytes - g * size)
             # A buffer with this block only: same flags, one offset (20).
             one = head[:4] + np.array([raw, size if raw == size else raw, 20 + len(block), 20], "<u4").tobytes() + block
             parts.append(np.frombuffer(codec.decode(one), "<f4"))
         v = np.concatenate(parts)
         out[k] = v[a - g0 * per:b - g0 * per].reshape(-1, NLON)
-    return out / G, 90 - np.arange(r0, r1 + 1) * 0.25, len(head) + sum(map(len, bodies))
+    return out / G, 90 - np.arange(r0, r1 + 1) * 0.25, len(head) + sum(map(len, bodies.values()))
 
 
 def cut(z: np.ndarray, lat: np.ndarray, lat0: float, lon0: float, radius_km: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
