@@ -1478,6 +1478,31 @@
         "None: comparison only"
       ],
       "swell_path": null
+    },
+    "akara_track_souza_2026": {
+      "kind": "data for comparison",
+      "name": "Track and Cyclone Phase Space values of cyclone Akará (February 2024), 3-hourly",
+      "authors": [
+        "Authors of de Souza et al. (2026), Climate Dynamics 64:94"
+      ],
+      "year": 2026,
+      "doi": "10.1007/s00382-026-08062-x",
+      "doi_note": "DOI of the article; the file itself has none.",
+      "url": "https://github.com/Victorrani/Cyclone_Analysis/tree/main/Akara",
+      "repository": "github.com/Victorrani/Cyclone_Analysis, Akara/CPS/cps_completo.csv",
+      "version": "ddb4fde",
+      "license": "Not stated in the repository: the file is not copied here",
+      "access_date": "2026-12-22",
+      "pending": false,
+      "role": "Test of the CPS and of its running mean (scripts/cps/notable_series.py). Pointed out by Danilo Couto de Souza.",
+      "variables": [
+        "time, Lat, Lon (3-hourly, 2024-02-14 21Z to 2024-02-22 21Z)",
+        "B_left, B_right, VTL, VTU"
+      ],
+      "transforms": [
+        "B = B_left - B_right; missing-value code of the first time removed"
+      ],
+      "swell_path": null
     }
   }
 }

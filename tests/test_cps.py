@@ -5,6 +5,7 @@ import pytest
 
 from sacatalogue.cps import classify
 from sacatalogue.cps import parameters as cps
+from sacatalogue.cps import smooth
 
 LAT = np.arange(-22, -38.1, -0.25)
 LON = np.arange(-60, 0.1, 0.25)
@@ -75,3 +76,13 @@ def test_longest_run():
     assert classify.longest_run(h, [None, s, s, s, None, s], s, 12) == 24
     assert classify.longest_run(h, [s] * 6, s, 12) == 48  # the 24 h gap breaks the run
     assert classify.longest_run(h, [None] * 6, s, 12) == 0
+
+
+def test_running_mean():
+    nan = float("nan")
+    assert smooth.running_mean([0, 3, 6, 30, 0]) == pytest.approx([1.5, 3, 13, 12, 15])
+    assert smooth.running_mean([nan, 3, 6, nan, 0]) == pytest.approx([3, 4.5, 4.5, 3, 0])  # missing B
+    assert smooth.running_mean([1, 2, 3, 4, 5], 5) == pytest.approx([2, 2.5, 3, 3.5, 4])
+    assert smooth.running_mean([1.0, nan], 1)[0] == 1 and np.isnan(smooth.running_mean([nan, nan])).all()
+    with pytest.raises(ValueError):
+        smooth.running_mean([1, 2], 2)

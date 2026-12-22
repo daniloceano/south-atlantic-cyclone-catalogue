@@ -5,7 +5,7 @@ previous data and tested on the 19 notable cyclones; not yet applied to the cata
 
 Code: [`src/sacatalogue/cps/`](../src/sacatalogue/cps/), [`scripts/cps/`](../scripts/cps/). Tests:
 [`tests/test_cps.py`](../tests/test_cps.py). Provenance: `metadata/sources.json` →
-`era5_arco_025_hourly`, `cps_previous`.
+`era5_arco_025_hourly`, `cps_previous`, `akara_track_souza_2026`.
 
 ## Parameters
 
@@ -20,6 +20,14 @@ Geopotential height *Z* from ERA5 (0.25°, 37 levels), circle of 500 km around t
 
 This is the protocol of the calculator by **Andres Rodriguez (IAG-USP)**, used for the previous
 monitor data, written again here. The gale radius (`SIZE`) of that calculator is not computed.
+
+## Running mean
+
+Decision of Danilo (2026-12-22): **centred mean of 3 times** of B, −VTL and −VTU, for every CPS, before the
+class is given (`src/sacatalogue/cps/smooth.py`). It was chosen on 3-hourly series, so the window spans 6 h; an
+hourly series (the catalogue tracks are hourly) must be computed every 3 h for the mean to have the same meaning.
+Missing values are skipped: the ends of a track use a shorter window, and a time without B takes the mean of its
+neighbours. Test against 5 times: see "Test of the running mean".
 
 ## Class of one time
 
@@ -63,6 +71,45 @@ the circle.
 | Centre moved to the ERA5 pressure minimum (median 73 km away, up to 295 km) | 87 % |
 | Motion from the previous to the next position | 99 % |
 | Radius of 300 km | 66 % (−VTU higher by 34, median: more tropical classes) |
+
+These figures are without the running mean.
+
+## Test of the running mean (2026-12-22)
+
+**Akará, full 3-hourly track of de Souza et al. (2026)** (`scripts/cps/notable_series.py`, 65 times). The values
+agree with the ones the authors computed (repository Victorrani/Cyclone_Analysis, `Akara/CPS/cps_completo.csv`): median
+difference of 0.9 m in B, 0.9 in −VTL and 0.8 in −VTU, no bias above 0.3; the class after the 3-time mean is the same in 64 of 65.
+
+| Mean | First to last tropical time in the main period | Interruption |
+|---|---|---|
+| Published text | 02-17 06Z to 02-21 06Z | not mentioned in the summary read |
+| 3 times | 02-17 06Z to 02-21 06Z (also 02-16 18Z to 02-17 00Z, before one time without class) | 02-18 06Z to 15Z |
+| 5 times | 02-16 21Z to 02-21 06Z | 02-18 06Z to 15Z |
+
+In the interruption −VTU is between −3 and −13, in the authors' values too. Their plotting script in that repository
+uses 5 times (`cria_cps.py`); Danilo states that the paper used 3, and the dates above fit 3 better.
+
+**The 19 notable cyclones, every 3 h** (published positions interpolated linearly, for this test only):
+
+| Mean | Times with a class (of 493) | Changes of class | Agreement with the published class |
+|---|---|---|---|
+| none | 458 | 66 | 82 of 123 |
+| 3 times | 483 | 53 | 99 of 144 |
+| 5 times | 490 | 42 | 100 of 144 |
+
+With 3 and 5 times the class is the same in 92 % of the times; the differences are at the edges of each period.
+
+**Previous 3-hourly CPS** (`scripts/cps/smoothing_previous.py`, 188,573 times, 6,761 cyclones; the figures from 1994 on
+are the same within 0.1 points for the first column):
+
+| Mean | Same class as without mean | Runs of one class per cyclone | Cyclones holding 36 h: subtropical / tropical |
+|---|---|---|---|
+| none | 100 % | 5.1 | 754 / 16 |
+| 3 times | 93.1 % | 3.7 | 925 / 18 |
+| 5 times | 89.9 % | 3.1 | 1,087 / 19 |
+
+A longer mean makes it easier to hold a class for 36 h: the mean and the 36 h rule are not independent. No guard
+against warm seclusions is applied in this table, so these are not counts of subtropical or tropical cyclones.
 
 ## References
 
