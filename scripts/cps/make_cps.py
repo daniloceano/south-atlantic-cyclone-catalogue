@@ -9,7 +9,8 @@ running mean of 3 times and the class are added by `assemble`.
 One day of ERA5 (8 times) is the unit of work: its values go to one parquet file, written
 last and atomically, so a restarted run continues where it stopped.
 
-Outputs (under --processed, default data/processed; nothing else is touched):
+Input: catalogue_points.parquet under --processed (default data/processed).
+Outputs (under --out, default the same folder; nothing else is touched):
   cps_work/days/{YYYY}/{YYYYMMDD}.parquet   values as computed
   cps_work/progress.json, failed.jsonl      state of the run
   cps_sample_work/                          `sample` only
@@ -141,7 +142,7 @@ def cmd_sample(a) -> None:
     d = targets(a.processed)
     days = sorted(d.day.unique())
     pick = sorted({days[int(i)] for i in np.linspace(0, len(days) - 1, a.days).round()})
-    work = a.processed / "cps_sample_work"
+    work = a.out / "cps_sample_work"
     t0 = time.time()
     recs = walk({k: g for k, g in d[d.day.isin(pick)].groupby("day") if not day_file(work, k).exists()}, len(pick), work, a)
     if not recs:
@@ -164,7 +165,7 @@ def cmd_sample(a) -> None:
 
 def cmd_run(a) -> None:
     d = targets(a.processed)
-    work = a.processed / "cps_work"
+    work = a.out / "cps_work"
     groups = {k: g for k, g in d.groupby("day")}
     walk({k: g for k, g in groups.items() if not day_file(work, k).exists()}, len(groups), work, a)
     left = sum(not day_file(work, k).exists() for k in groups)
@@ -173,14 +174,14 @@ def cmd_run(a) -> None:
 
 
 def cmd_progress(a) -> None:
-    p = a.processed / "cps_work" / "progress.json"
+    p = a.out / "cps_work" / "progress.json"
     print(p.read_text() if p.exists() else "no run yet")
 
 
 def cmd_assemble(a) -> None:
     """All days in one table, with the running mean and the class of each time."""
     d = targets(a.processed)
-    files = [day_file(a.processed / "cps_work", k) for k in sorted(d.day.unique())]
+    files = [day_file(a.out / "cps_work", k) for k in sorted(d.day.unique())]
     missing = [f.name for f in files if not f.exists()]
     if missing:
         raise SystemExit(f"{len(missing)} days missing, e.g. {missing[:3]}: finish the run first")
@@ -194,7 +195,7 @@ def cmd_assemble(a) -> None:
     for p in PARAMS:
         v[f"{p}_mean3"] = v.groupby("track_id", sort=False)[p].transform(lambda s: smooth.running_mean(list(s)))
     v["cps_class"] = [classify.label(dict(zip(PARAMS, x))) for x in v[[f"{p}_mean3" for p in PARAMS]].to_numpy()]
-    write_parquet(v, a.processed / "catalogue_cps.parquet")
+    write_parquet(v, a.out / "catalogue_cps.parquet")
     print(f"{len(v)} times of {v.track_id.nunique()} tracks -> catalogue_cps.parquet")
     print(v.cps_class.value_counts(dropna=False).to_string())
 
@@ -215,7 +216,7 @@ def verify(v: pd.DataFrame, d: pd.DataFrame, n: int, seed: int) -> dict:
 
 def cmd_check(a) -> None:
     d = targets(a.processed)
-    v = pd.read_parquet(a.processed / "catalogue_cps.parquet")
+    v = pd.read_parquet(a.out / "catalogue_cps.parquet")
     k = d[["track_id", "time", "lat_prev"]].merge(v[["track_id", "time", "B"]], on=["track_id", "time"], how="outer", indicator=True)
     out = {"rows": len(v), "tracks": int(v.track_id.nunique()), "every_time_present": bool((k._merge == "both").all()),
            "missing_VT": int(v[["VTL", "VTU"]].isna().any(axis=1).sum()),
@@ -225,7 +226,7 @@ def cmd_check(a) -> None:
            "classes": {str(c): int(n) for c, n in v.cps_class.value_counts(dropna=False).items()},
            "verify": verify(v[COLS], d, a.n_verify, a.seed), "at": now_iso()}
     out["pass"] = bool(out["every_time_present"] and out["missing_VT"] == 0 and not any(out["outside_plausible"].values()) and out["verify"]["pass"])
-    (a.processed / "cps_checks.json").write_text(json.dumps(out, indent=1) + "\n")
+    (a.out / "cps_checks.json").write_text(json.dumps(out, indent=1) + "\n")
     print(json.dumps(out, indent=1))
     sys.exit(0 if out["pass"] else 1)
 
@@ -234,6 +235,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["plan", "sample", "run", "progress", "assemble", "check"])
     ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
+    ap.add_argument("--out", type=Path, help="folder of the outputs (default: --processed)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--conns", type=int, default=4)
     ap.add_argument("--days", type=int, default=24)
@@ -241,6 +243,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=20261222)
     ap.add_argument("--log-every", type=int, default=50)
     a = ap.parse_args()
+    a.out = a.out or a.processed
     {"plan": cmd_plan, "sample": cmd_sample, "run": cmd_run, "progress": cmd_progress,
      "assemble": cmd_assemble, "check": cmd_check}[a.command](a)
 
