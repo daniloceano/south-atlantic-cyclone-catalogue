@@ -1428,7 +1428,7 @@
     },
     "era5_arco_025_hourly": {
       "kind": "data",
-      "name": "ERA5 hourly geopotential on 37 pressure levels, 0.25 deg — ARCO-ERA5 copy",
+      "name": "ERA5 hourly fields, 0.25 deg — ARCO-ERA5 copy (geopotential on 37 levels; mean sea level pressure and 10 m wind)",
       "authors": [
         "Hersbach, H.",
         "Bell, B.",
@@ -1444,15 +1444,18 @@
       "license": "ERA5: Licence to use Copernicus Products, replaced for Climate Data Store products by CC-BY 4.0 on 2025-07-02 (ECMWF forum notice); ARCO-ERA5 README: use under the Copernicus licence terms, acknowledge C3S and cite ARCO-ERA5 and ERA5. Required notice: 'Contains modified Copernicus Climate Change Service information [year]. Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.'",
       "access_date": "2026-12-22",
       "pending": false,
-      "role": "Input of the Cyclone Phase Space parameters (front CM-07, docs/cps.md). First use: the 19 notable cyclones of the site and a comparison with the previous CPS.",
+      "role": "Input of the Cyclone Phase Space parameters (front CM-07, docs/cps.md). First use: the 19 notable cyclones of the site and a comparison with the previous CPS. Mean sea level pressure and 10 m wind: test of the explosive-deepening criteria and check of the columns mslp and wind10 (front CM-08, docs/explosive.md).",
       "variables": [
-        "geopotential (m2 s-2) on 300 to 900 hPa every 50 hPa -> geopotential height (m, z / 9.80665)"
+        "geopotential (m2 s-2) on 300 to 900 hPa every 50 hPa -> geopotential height (m, z / 9.80665)",
+        "mean_sea_level_pressure (Pa -> hPa): 6-hourly for 1985, 1995, 2005 and 2015; three fields a month of 1981-2020 for the climatology of the test",
+        "10m_u_component_of_wind, 10m_v_component_of_wind (m s-1): hours of the four test tracks"
       ],
       "transforms": [
         "Global hourly field read, box around the cyclone kept in a temporary cache; no interpolation",
-        "B, -VTL and -VTU as in docs/cps.md"
+        "B, -VTL and -VTU as in docs/cps.md",
+        "Pressure and wind read at grid points, no interpolation; climatology = mean of the month, interpolated to the day (docs/explosive.md)"
       ],
-      "access": "No key or account (no CDS API). Read with src/sacatalogue/cps/arco.py",
+      "access": "No key or account (no CDS API). Read with src/sacatalogue/cps/arco.py and scripts/explosive/era5_surface.py",
       "swell_path": null
     },
     "cps_previous": {
