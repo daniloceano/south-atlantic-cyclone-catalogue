@@ -1,8 +1,8 @@
 # Explosive deepening
 
 Work in progress (front CM-08): the criterion is chosen, the calculation is written and tested, and **it has not run on the
-catalogue yet**. The method below uses the `mslp` column as it is, which D. Couto de Souza has not confirmed yet; the alternative is to
-recalculate the pressure from ERA5.
+catalogue yet**. The method uses the `mslp` column as it is and flags the doubtful cyclones (D. Couto de Souza, 2026-12-22); whether to
+recalculate the pressure from ERA5 is to be reviewed later.
 
 ## Method
 
