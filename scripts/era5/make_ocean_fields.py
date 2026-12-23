@@ -11,7 +11,12 @@ Reads the public ARCO-ERA5 copy over HTTPS: no key, no CDS.
   python scripts/era5/make_ocean_fields.py check --store wind025
   python scripts/era5/make_ocean_fields.py verify --store wind025 --n-times 30
   python scripts/era5/make_ocean_fields.py climatology --store wind025
+  python scripts/era5/make_ocean_fields.py wind-local --wind-files 'DIR/{var}_{year}_{month:02d}.nc' --compare 24
+  python scripts/era5/make_ocean_fields.py wind-local --wind-files 'DIR/{var}_{year}_{month:02d}.nc'
   python scripts/era5/make_ocean_fields.py passage --store wind025 --points PATH/catalogue_points.parquet
+
+``wind-local`` makes ``wind025`` from monthly u10 and v10 files already on disk instead of
+downloading it; with ``--compare N`` it only compares N times with the public copy.
 
 Outputs under ``--processed`` (default ``data/processed``):
 
@@ -47,6 +52,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
+from sacatalogue.era5 import local_wind as lw  # noqa: E402
 from sacatalogue.era5 import ocean as oc  # noqa: E402
 from sacatalogue.era5 import passage as ps  # noqa: E402
 from sacatalogue.era5.encoding import FORMAT, NODATA, write_atomic  # noqa: E402
@@ -86,7 +92,7 @@ def one_store(args) -> str:
     return args.store
 
 
-def write_meta(out: Path, store: str, ts: list[datetime]) -> None:
+def write_meta(out: Path, store: str, ts: list[datetime], source: dict | None = None) -> None:
     s = oc.STORES[store]
     meta = {
         "format": FORMAT, "path": f"{store}/{{field}}/{{YYYY}}/{{YYYYMMDDHH}}.i16.gz",
@@ -98,7 +104,7 @@ def write_meta(out: Path, store: str, ts: list[datetime]) -> None:
                    for k, f in s["fields"].items()},
         "decode": "gzip; int16 little-endian rows x cols; per row cumulative sum modulo 2^16; "
                   "value = offset + step * code; code -32768 = no data",
-        "source": {"store": f"gs://{oc.BUCKET}/{oc.SOURCES[s['source']]['name']}", "registry_key": "era5_arco_0p25_ocean"},
+        "source": source or {"store": f"gs://{oc.BUCKET}/{oc.SOURCES[s['source']]['name']}", "registry_key": "era5_arco_0p25_ocean"},
         "generated_by": "scripts/era5/make_ocean_fields.py", "generated_at": now_iso()}
     write_atomic(out / store / "meta.json", (json.dumps(meta, indent=1) + "\n").encode())
 
@@ -160,8 +166,8 @@ def walk(args, store: str, ts: list[datetime], out: Path, work: Path) -> list[di
     return recs
 
 
-def verify_times(store: str, ts: list[datetime], out: Path, limit: oc.RateLimit) -> dict:
-    """Read times again from the source; stored values must be within step/2 of it."""
+def verify_times(store: str, ts: list[datetime], out: Path, limit: oc.RateLimit, extra: float = 0.0) -> dict:
+    """Read times again from the source; stored values must be within step/2 (+ ``extra``) of it."""
     g = oc.grid_meta(store)
     worst: dict[str, float] = {}
     missing, mask = [], 0
@@ -175,7 +181,7 @@ def verify_times(store: str, ts: list[datetime], out: Path, limit: oc.RateLimit)
             got = oc.decode(oc.unpack(p.read_bytes(), g["rows"], g["cols"]), f["offset"], f["step"])
             mask += int((np.isnan(src) != np.isnan(got)).sum())
             worst[name] = max(worst.get(name, 0.0), float(np.nanmax(np.abs(src - got))))
-    allowed = {k: f["step"] / 2 for k, f in oc.STORES[store]["fields"].items()}
+    allowed = {k: f["step"] / 2 + extra for k, f in oc.STORES[store]["fields"].items()}
     ok = bool(worst) and not missing and not mask and all(worst[k] <= allowed[k] + 1e-6 for k in worst)
     return {"pass": ok, "times": len(ts), "missing": missing[:20], "nodata_mismatch": mask,
             "max_abs_error": worst, "allowed": allowed, "at": now_iso()}
@@ -183,6 +189,7 @@ def verify_times(store: str, ts: list[datetime], out: Path, limit: oc.RateLimit)
 
 def save_check(args, store: str, key: str, res: dict) -> None:
     p = args.processed / "ocean_checks.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
     d = json.loads(p.read_text()) if p.exists() else {}
     d.setdefault(store, {})[key] = res
     p.write_text(json.dumps(d, indent=1) + "\n")
@@ -242,6 +249,64 @@ def cmd_run(args):
         walk(args, s, ts, args.processed, args.processed / "ocean_work" / s)
 
 
+def cmd_wind_local(args):
+    """``wind025`` from monthly u10 and v10 files on disk; done months are skipped."""
+    if not args.wind_files:
+        raise SystemExit("wind-local: --wind-files is required")
+    s, f = "wind025", oc.STORES["wind025"]["fields"]["ws10"]
+    t0, t1 = time_range(args)
+    ts = oc.times(s, t0, t1)
+    if args.compare:
+        compare_wind(args, [ts[i] for i in np.unique(np.linspace(0, len(ts) - 1, args.compare).round().astype(int))])
+        return
+    months: dict[tuple[int, int], list[datetime]] = {}
+    for t in ts:
+        if not is_done(args.processed, s, t):
+            months.setdefault((t.year, t.month), []).append(t)
+    absent = [str(p) for y, m in months for v in lw.NAMES if not (p := lw.month_file(args.wind_files, v, y, m)).exists()]
+    if absent:
+        raise SystemExit(f"wind-local: {len(absent)} files not found (first {absent[0]})")
+    write_meta(args.processed, s, ts, {
+        "store": "monthly u10 and v10 files on Swell (CDS reanalysis-era5-single-levels); speed = sqrt(u10^2 + v10^2)",
+        "registry_key": "era5_cds_hourly_wind_swell"})
+    work = args.processed / "ocean_work" / s
+    work.mkdir(parents=True, exist_ok=True)
+    t_run, left = time.time(), sum(map(len, months.values()))
+    done = len(ts) - left
+    print(f"{s}: {len(ts)} times, {done} done, {left} to do in {len(months)} months", flush=True)
+    with open(work / "stats.jsonl", "a") as fs:
+        for n, ((y, m), wanted) in enumerate(months.items(), 1):
+            for t, v in lw.speeds(args.wind_files, y, m, wanted):
+                codes, clipped = oc.encode(v, f["offset"], f["step"])
+                body = oc.pack(codes)
+                write_atomic(args.processed / oc.rel_path(s, "ws10", t), body)
+                fs.write(json.dumps({"time": f"{t:%Y%m%d%H}", "read": 0, "fields": {"ws10": {
+                    "bytes": len(body), "clipped": clipped, "nodata": int((codes == NODATA).sum()),
+                    "min": round(float(np.nanmin(v)), 3), "max": round(float(np.nanmax(v)), 3)}}}) + "\n")
+                done += 1
+            fs.flush()
+            p = {"store": s, "times": len(ts), "done": done, "failed": 0, "left": len(ts) - done, "month": f"{y}-{m:02d}",
+                 "eta_hours": round((time.time() - t_run) / n * (len(months) - n) / 3600, 2), "at": now_iso()}
+            write_atomic(work / "progress.json", (json.dumps(p) + "\n").encode())
+            print("progress " + json.dumps(p), flush=True)
+
+
+def compare_wind(args, pick: list[datetime]) -> None:
+    """Speed of the local files against the public copy, before packing. Nothing is stored."""
+    limit, rows = oc.RateLimit(args.max_mb_s), []
+    for t in pick:
+        local = next(lw.speeds(args.wind_files, t.year, t.month, [t]))[1]
+        public = oc.cut(oc.read_domain("6h", "10m_wind_speed", t, session(), limit)[0], "wind025", "ws10")
+        d = np.abs(local - public)
+        rows.append({"time": f"{t:%Y%m%d%H}", "max": round(float(np.nanmax(d)), 5), "mean": round(float(np.nanmean(d)), 6),
+                     "nodata_mismatch": int((np.isnan(local) != np.isnan(public)).sum())})
+        print(json.dumps(rows[-1]), flush=True)
+    worst = max(r["max"] for r in rows)
+    save_check(args, "wind025", "compare_local", {
+        "pass": worst <= args.tolerance and not any(r["nodata_mismatch"] for r in rows), "times": len(rows),
+        "max_abs_difference": worst, "allowed": args.tolerance, "units": "m s-1", "by_time": rows, "at": now_iso()})
+
+
 def cmd_progress(args):
     for s in stores(args):
         p = args.processed / "ocean_work" / s / "progress.json"
@@ -291,7 +356,8 @@ def cmd_verify(args):
     t0, t1 = time_range(args)
     ts = oc.times(s, t0, t1)
     pick = np.sort(np.random.default_rng(args.seed).choice(len(ts), min(args.n_times, len(ts)), replace=False))
-    save_check(args, s, "verify", verify_times(s, [ts[i] for i in pick], args.processed, oc.RateLimit(args.max_mb_s)))
+    save_check(args, s, "verify", verify_times(s, [ts[i] for i in pick], args.processed, oc.RateLimit(args.max_mb_s),
+                                               args.tolerance))
 
 
 def write_static(args, store: str, rel: str, codes: np.ndarray) -> None:
@@ -439,7 +505,7 @@ def cmd_passage(args):
 def main(argv=None):
     cmds = {"plan": cmd_plan, "sample": cmd_sample, "run": cmd_run, "progress": cmd_progress,
             "check": cmd_check, "verify": cmd_verify, "climatology": cmd_climatology,
-            "passage": cmd_passage}
+            "passage": cmd_passage, "wind-local": cmd_wind_local}
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=list(cmds))
     ap.add_argument("--store", choices=list(oc.STORES), help="default: all (plan, sample, run, progress)")
@@ -454,9 +520,15 @@ def main(argv=None):
                     help="climatology: period (default: whole catalogue for wind and waves, 1991 2020 for sst); "
                          "passage: years of genesis (default: all)")
     ap.add_argument("--points", type=Path, help="passage: catalogue_points.parquet, when not in --processed")
+    ap.add_argument("--wind-files", help="wind-local: path of the monthly files with {var} (u10, v10), {year}, {month:02d}")
+    ap.add_argument("--compare", type=int, metavar="N", help="wind-local: only compare N times with the public copy")
+    ap.add_argument("--tolerance", type=float, help="m/s allowed besides rounding: wind-local --compare "
+                    "(default 0.01), verify (default 0; use 0.01 when wind025 came from wind-local)")
     ap.add_argument("--seed", type=int, default=20261222)
     ap.add_argument("--log-every", type=int, default=200)
     args = ap.parse_args(argv)
+    if args.tolerance is None:
+        args.tolerance = 0.01 if args.command == "wind-local" else 0.0
     cmds[args.command](args)
 
 
