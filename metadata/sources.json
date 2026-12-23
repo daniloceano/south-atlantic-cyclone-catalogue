@@ -1559,7 +1559,7 @@
       "license": "ERA5: Licence to use Copernicus Products, replaced for Climate Data Store products by CC-BY 4.0 on 2025-07-02 (ECMWF forum notice); ARCO-ERA5 README: use under the Copernicus licence terms, acknowledge C3S and cite ARCO-ERA5 and ERA5. Required notice: 'Contains modified Copernicus Climate Change Service information [year]. Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.'",
       "access_date": "2026-12-22",
       "pending": false,
-      "role": "Extreme wind, waves and sea surface temperature around the cyclone (front CM-14).",
+      "role": "Extreme wind, waves and sea surface temperature around the cyclone (front CM-14). The wind store itself is made from era5_cds_hourly_wind_swell; this copy checks it.",
       "variables": [
         "10m_wind_speed (m s-1) -> ws10",
         "significant_height_of_combined_wind_waves_and_swell (m) -> hs",
@@ -1575,7 +1575,37 @@
       ],
       "measured": "2026-12-22, cloud: stored values equal the source within step / 2; wind speed equals sqrt(u10^2 + v10^2) within 2e-6 m s-1; SST is constant within the day at more than 99 % of the points",
       "access": "No key or account (no CDS API). Read with scripts/era5/make_ocean_fields.py",
-      "swell_path": "/home/danilocs/south-atlantic-cyclone-catalogue/data/processed/{wind025,waves,sst}/ (to be filled by the CM-14 run)",
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/{waves,sst}/ (being filled by the CM-14 run)",
+      "files": null
+    },
+    "era5_cds_hourly_wind_swell": {
+      "kind": "data",
+      "name": "ERA5 hourly data on single levels: 10 m wind components, 0.25 deg — monthly CDS files already on Swell",
+      "authors": [
+        "Hersbach, H.",
+        "Bell, B.",
+        "Berrisford, P.",
+        "et al. (ECMWF / Copernicus Climate Change Service)"
+      ],
+      "year": 2020,
+      "doi": "10.24381/cds.adbb2d47",
+      "doi_note": "CDS dataset reanalysis-era5-single-levels. Description paper: Hersbach et al. (2020), QJRMS 146, 1999-2049, 10.1002/qj.3803.",
+      "url": "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels",
+      "version": "504 of 504 monthly files of 1979-2020 for each of u10 and v10, plus 2021-01 (inventory of 2026-12-23); the date of the CDS download was not recorded in the inventory",
+      "license": "ERA5: Licence to use Copernicus Products, replaced for Climate Data Store products by CC-BY 4.0 on 2025-07-02 (ECMWF forum notice); Required notice: 'Contains modified Copernicus Climate Change Service information [year]. Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.'",
+      "access_date": "2026-12-23",
+      "pending": false,
+      "role": "Wind of the CM-14 store wind025, instead of downloading it from the public ARCO-ERA5 copy (decided 2026-12-23).",
+      "variables": [
+        "u10, v10 (m s-1) -> ws10 = sqrt(u10^2 + v10^2)"
+      ],
+      "transforms": [
+        "6-hourly times (00, 06, 12, 18 UTC) of the catalogue's time range",
+        "Region 20 N - 75 S, 100 W - 40 E, 0.25 deg",
+        "Packed as int16 (step 0.1 m s-1), row differences, gzip (format i16-delta-gzip/1)"
+      ],
+      "access": "Downloaded to Swell before this project's use of it; README and download script are in its folder (inventory: site repository, docs/live/CM-14/RUN_01_REPORT.md). Read only, with scripts/era5/make_ocean_fields.py wind-local",
+      "swell_path": "/p1-sto-swell/danilocs/ERA5_data_POM_init/era5_hourly_data_historical/",
       "files": null
     }
   }

@@ -28,6 +28,15 @@ Region: 20° N – 75° S, 100° W – 40° E. Read and kept are projections for
   91 rows. Asking only for the blocks of the region reads about 62 % of the bytes.
 - **SST once a day.** It is constant within the day at more than 99 % of the points.
 
+## Wind from the files already on Swell (2026-12-23)
+
+The storage area already holds the CDS monthly files of `u10` and `v10` for the whole period
+(`metadata/sources.json` → `era5_cds_hourly_wind_swell`), so `wind025` is made from them with
+`wind-local` instead of downloading 123 GB. The speed is √(u² + v²) before packing, and grid,
+region, times and format do not change. Before the run, `--compare` measures the difference to the
+public copy at times spread over the period; afterwards, `verify --tolerance 0.01` compares the
+stored values with it, allowing 0.01 m s⁻¹ besides rounding.
+
 ## Climatologies
 
 - **Percentiles** 90, 95 and 99 of wind speed and wave height at each grid point, for the
@@ -96,7 +105,8 @@ the wind and 0.7 MB for the waves.
 ```bash
 python scripts/era5/make_ocean_fields.py plan
 python scripts/era5/make_ocean_fields.py sample --store wind025       # also waves, sst
-python scripts/era5/make_ocean_fields.py run --conns 2 --max-mb-s 10  # in tmux; resumes
+python scripts/era5/make_ocean_fields.py run --store waves --conns 2 --max-mb-s 8  # also sst; in tmux; resumes
+python scripts/era5/make_ocean_fields.py wind-local --wind-files 'DIR/{var}_{year}_{month:02d}.nc'  # first with --compare 24
 python scripts/era5/make_ocean_fields.py check --store wind025        # then verify, climatology
 python scripts/era5/make_ocean_fields.py passage --store wind025      # also waves; after climatology
 ```
