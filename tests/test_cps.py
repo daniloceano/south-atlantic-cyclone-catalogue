@@ -145,3 +145,36 @@ def test_cut_holds_the_circle(lat0, lon0):
     box, la, lo = arco.cut(z, lat, lat0, lon0, cps.RADIUS_KM)
     assert np.allclose(box[0, 0], np.cos(np.radians(lo)))  # values follow their longitudes
     cps.parameters(box, la, lo, lat0, lon0, (50.0, -20.0))  # raises if the circle is cut
+
+
+def test_run_stops_when_the_source_is_down(tmp_path, monkeypatch):
+    """Failed days in a row stop the run instead of asking for every day left; one failure does not."""
+    pd = pytest.importorskip("pandas")
+    import argparse
+    import importlib.util
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("make_cps", Path(__file__).parents[1] / "scripts/cps/make_cps.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    asked = []
+
+    def day(d, path, conns, mb_s):
+        asked.append(path.stem)
+        time.sleep(0.02)  # so that the days end one after the other, as in a real run
+        assert mb_s == 10
+        if path.stem == "20000103" or path.stem >= "20000110":
+            raise OSError("no answer")
+        return {"bytes": 1}
+
+    monkeypatch.setattr(m, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(m, "do_day", day)
+    days = [f"{t:%Y%m%d}" for t in pd.date_range("2000-01-01", periods=2000)]
+    a = argparse.Namespace(workers=1, conns=1, max_mb_s=10, max_failures=3, log_every=1000)
+    recs = m.walk({k: None for k in days}, len(days), tmp_path, a)
+    assert len(recs) == 8
+    # Failures in a row are counted as the days end; a few more may have started meanwhile.
+    assert 12 <= len(asked) < 2000
+    assert len((tmp_path / "failed.jsonl").read_text().splitlines()) == 4

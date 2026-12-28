@@ -120,6 +120,8 @@ against warm seclusions is applied in this table, so these are not counts of sub
   first time, which then takes the mean of its neighbours.
 - **Reading:** only the parts of each ERA5 file that hold the levels and latitudes in use, by byte range
   (`arco.read_rows`): 11 to 17 MB instead of about 80 MB per time, with identical values. About 1.6 TB for 1979–2021.
+- **Gentle on the network (2026-12-28):** at most `--workers` × `--conns` connections, reused from day to day; `--max-mb-s` limits the
+  mean rate of the run; after 8 failed days in a row (`--max-failures`) it stops by itself instead of trying every day left. The values do not change.
 - **Everywhere on the globe:** cyclones that cross 180° and those near the pole are computed like the others (the box grows to
   the whole parallel).
 - **Columns:** `track_id`, `time`, `lat`, `lon`; `B`, `VTL`, `VTU` as computed; `*_mean3` after the running mean; `cps_class`, the class of

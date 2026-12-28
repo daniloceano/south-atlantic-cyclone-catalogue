@@ -19,13 +19,15 @@ Outputs (under --out, default the same folder; nothing else is touched):
 
 Usage (on Swell, env sacat312, extra `cps` installed):
   python scripts/cps/make_cps.py plan
-  python scripts/cps/make_cps.py sample --days 24 --workers 4 --conns 4
-  python scripts/cps/make_cps.py run --workers 4 --conns 4        (in tmux; resumes)
+  python scripts/cps/make_cps.py sample --days 24 --workers 2 --conns 4 --max-mb-s 20
+  python scripts/cps/make_cps.py run --workers 2 --conns 4 --max-mb-s 20        (in tmux; resumes)
   python scripts/cps/make_cps.py progress
   python scripts/cps/make_cps.py assemble
   python scripts/cps/make_cps.py check --n-verify 40
 
-Connections in use at one time: workers x conns.
+Connections in use at one time: at most workers x conns, kept open and reused from day to day.
+--max-mb-s limits the mean rate of the whole run. After --max-failures failed days in a row the run
+stops by itself (network or server down) instead of trying every day that is left.
 """
 
 from __future__ import annotations
@@ -87,33 +89,51 @@ def values(z: np.ndarray, lat: np.ndarray, r) -> dict[str, float]:
     return cps.parameters(*arco.cut(z, lat, r.lat, r.lon, cps.RADIUS_KM), r.lat, r.lon, move)
 
 
-def do_day(d: pd.DataFrame, path: Path, conns: int) -> dict:
-    import requests
+_SESSION = None
 
+
+def session_of_worker(conns: int):
+    """One session per process, so that the connections are reused by all its days."""
+    global _SESSION
+    if _SESSION is None:
+        import requests
+
+        _SESSION = requests.Session()
+        _SESSION.mount("https://", requests.adapters.HTTPAdapter(pool_connections=1, pool_maxsize=conns, pool_block=True))
+    return _SESSION
+
+
+def do_day(d: pd.DataFrame, path: Path, conns: int, mb_s: float | None = None) -> dict:
+    """One day; `mb_s` is the highest mean rate of this worker."""
+    session = session_of_worker(conns)
     t0, nbytes, read_s, rows = time.time(), 0, 0.0, []
-    with requests.Session() as session:
-        for t, g in d.groupby("time"):
-            t1 = time.time()
-            z, lat, n = arco.read_rows(t.to_pydatetime(), max(g.lat.min() - REACH, -90), min(g.lat.max() + REACH, 90), session, conns)
-            read_s += time.time() - t1
-            nbytes += n
-            rows += [{"track_id": r.track_id, "time": t, "lat": r.lat, "lon": r.lon, **values(z, lat, r)}
-                     for r in g.itertuples()]
+    for t, g in d.groupby("time"):
+        t1 = time.time()
+        z, lat, n = arco.read_rows(t.to_pydatetime(), max(g.lat.min() - REACH, -90), min(g.lat.max() + REACH, 90), session, conns)
+        read_s += time.time() - t1
+        nbytes += n
+        rows += [{"track_id": r.track_id, "time": t, "lat": r.lat, "lon": r.lon, **values(z, lat, r)}
+                 for r in g.itertuples()]
+        if mb_s:
+            time.sleep(max(0.0, nbytes / (mb_s * 1e6) - (time.time() - t0)))
     write_parquet(pd.DataFrame(rows, columns=COLS), path)
     return {"times": d.time.nunique(), "points": len(rows), "bytes": nbytes, "read_s": read_s, "s": time.time() - t0}
 
 
 def walk(todo: dict[str, pd.DataFrame], total: int, work: Path, a: argparse.Namespace) -> list[dict]:
     work.mkdir(parents=True, exist_ok=True)
-    done0, t0, recs, failed = total - len(todo), time.time(), [], 0
+    done0, t0, recs, failed, in_a_row = total - len(todo), time.time(), [], 0, 0
+    mb_s = a.max_mb_s / a.workers if a.max_mb_s else None
     print(f"{total} days, {done0} already done, {len(todo)} to do", flush=True)
     with ProcessPoolExecutor(a.workers) as ex:
-        jobs = {ex.submit(do_day, d, day_file(work, day), a.conns): day for day, d in todo.items()}
+        jobs = {ex.submit(do_day, d, day_file(work, day), a.conns, mb_s): day for day, d in todo.items()}
         for n, job in enumerate(as_completed(jobs), 1):
             try:
                 recs.append(job.result())
+                in_a_row = 0
             except Exception as e:  # noqa: BLE001 - recorded, retried by the next run
                 failed += 1
+                in_a_row += 1
                 with open(work / "failed.jsonl", "a") as f:
                     f.write(json.dumps({"day": jobs[job], "error": repr(e), "trace": traceback.format_exc(limit=3), "at": now_iso()}) + "\n")
                 print(f"{jobs[job]}: FAILED {e!r}", flush=True)
@@ -124,6 +144,10 @@ def walk(todo: dict[str, pd.DataFrame], total: int, work: Path, a: argparse.Name
             (work / "progress.json").write_text(json.dumps(prog) + "\n")
             if n == 1 or n % a.log_every == 0 or n == len(todo):
                 print("progress " + json.dumps(prog), flush=True)
+            if in_a_row >= a.max_failures:
+                print(f"STOPPED: {in_a_row} days failed in a row; run again when the source answers", flush=True)
+                ex.shutdown(wait=True, cancel_futures=True)
+                break
     return recs
 
 
@@ -149,7 +173,7 @@ def cmd_sample(a) -> None:
         raise SystemExit("sample: no new day done (remove cps_sample_work to repeat it)")
     el = time.time() - t0
     n_t = sum(r["times"] for r in recs)
-    out = {"days": pick, "times": n_t, "points": sum(r["points"] for r in recs), "workers": a.workers, "conns": a.conns,
+    out = {"days": pick, "times": n_t, "points": sum(r["points"] for r in recs), "workers": a.workers, "conns": a.conns, "max_mb_s": a.max_mb_s,
            "MB_per_time": round(sum(r["bytes"] for r in recs) / n_t / 1e6, 1),
            "MB_s": round(sum(r["bytes"] for r in recs) / el / 1e6, 1),
            "s_per_time_read": round(sum(r["read_s"] for r in recs) / n_t, 2),
@@ -236,8 +260,10 @@ def main() -> None:
     ap.add_argument("command", choices=["plan", "sample", "run", "progress", "assemble", "check"])
     ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
     ap.add_argument("--out", type=Path, help="folder of the outputs (default: --processed)")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--conns", type=int, default=4)
+    ap.add_argument("--max-mb-s", type=float, help="highest mean read rate of the whole run (default: no limit)")
+    ap.add_argument("--max-failures", type=int, default=8, help="stop after this many failed days in a row")
     ap.add_argument("--days", type=int, default=24)
     ap.add_argument("--n-verify", type=int, default=12)
     ap.add_argument("--seed", type=int, default=20261222)
