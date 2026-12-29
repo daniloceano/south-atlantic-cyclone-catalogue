@@ -53,6 +53,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.satellite import colours, geometry, remote, render  # noqa: E402
 
 SIZE_DEG = 30.0
@@ -536,8 +537,8 @@ def cmd_index(args):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("command", choices=["legend", "sample", "project", "run", "progress", "index"])
-    ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
-    ap.add_argument("--natural-earth", type=Path, default=ROOT / "data" / "external" / "natural_earth")
+    ap.add_argument("--processed", type=Path, default=data_root() / "processed")
+    ap.add_argument("--natural-earth", type=Path, default=data_root() / "external" / "natural_earth")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--conns", type=int, default=1, help="connections per worker")
     ap.add_argument("--gridsat-mirror", choices=sorted(remote.GRIDSAT_URLS), default="aws")

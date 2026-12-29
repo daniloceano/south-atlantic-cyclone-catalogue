@@ -64,6 +64,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.satellite import colours, geometry, remote, values  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("make_satellite_images", Path(__file__).with_name("make_satellite_images.py"))
@@ -521,7 +522,7 @@ def cmd_verify(args):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("command", choices=["legend", "sample", "run", "progress", "index", "check", "verify"])
-    ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
+    ap.add_argument("--processed", type=Path, default=data_root() / "processed")
     ap.add_argument("--cm05-index", type=Path, default=None, help="CM-05 satellite_index.parquet")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--conns", type=int, default=1, help="connections per worker")

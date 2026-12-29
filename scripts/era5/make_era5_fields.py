@@ -50,6 +50,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.era5 import arco, encoding as enc  # noqa: E402
 
 WORK = "era5_work"
@@ -370,7 +371,7 @@ def cmd_verify(args):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["plan", "sample", "run", "progress", "meta", "check", "verify"])
-    ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
+    ap.add_argument("--processed", type=Path, default=data_root() / "processed")
     ap.add_argument("--start", help="first time, YYYY-MM-DDTHH (default: catalogue's first point, floored to 6 h)")
     ap.add_argument("--end", help="last time, YYYY-MM-DDTHH (default: catalogue's last point, rounded up to 6 h)")
     ap.add_argument("--conns", type=int, default=2, help="parallel downloads per group (default 2)")

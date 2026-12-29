@@ -36,6 +36,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.read_gramcianinov import read_gramcianinov  # noqa: E402
 
 SEED, N = 1, 300
@@ -53,11 +54,11 @@ def value_digest(points: pd.DataFrame) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--v4", default=str(ROOT / "data" / "raw" / "gramcianinov_v4"))
-    ap.add_argument("--update", default=str(ROOT / "data" / "raw" / "gramcianinov_update_2026-12-16"))
-    ap.add_argument("--v4-match", default=str(ROOT / "data" / "processed" / "v4" / "old_to_new_ids.csv"))
+    ap.add_argument("--v4", default=str(data_root() / "raw" / "gramcianinov_v4"))
+    ap.add_argument("--update", default=str(data_root() / "raw" / "gramcianinov_update_2026-12-16"))
+    ap.add_argument("--v4-match", default=str(data_root() / "processed" / "v4" / "old_to_new_ids.csv"))
     ap.add_argument("--old-wind", required=True, help="site/public/data/wind of the site repository")
-    ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
+    ap.add_argument("--out", default=str(data_root() / "processed"))
     args = ap.parse_args()
 
     v4, _ = read_gramcianinov(args.v4, fmt="v4")

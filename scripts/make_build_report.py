@@ -30,6 +30,7 @@ import yaml  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.masks import Masks  # noqa: E402
 from sacatalogue.read_gramcianinov import FORMATS, read_gramcianinov  # noqa: E402
 
@@ -290,7 +291,7 @@ def table(header, rows) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", default=None, help="dataset folder (default: from the build log)")
-    ap.add_argument("--processed", default=str(ROOT / "data" / "processed"))
+    ap.add_argument("--processed", default=str(data_root() / "processed"))
     ap.add_argument("--report", default=str(ROOT / "docs" / "build-report.md"))
     ap.add_argument("--figure", default=str(ROOT / "docs" / "figures" / "genesis_map.png"))
     args = ap.parse_args()

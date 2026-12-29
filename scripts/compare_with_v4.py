@@ -38,6 +38,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.read_gramcianinov import FORMATS, read_gramcianinov, track_files  # noqa: E402
 
 
@@ -68,12 +69,12 @@ def layout(raw: Path, fmt: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--v4", default=str(ROOT / "data" / "raw" / "gramcianinov_v4"))
-    ap.add_argument("--update", default=str(ROOT / "data" / "raw" / "gramcianinov_update_2026-12-16"))
-    ap.add_argument("--v4-build", default=str(ROOT / "data" / "processed" / "v4" / "build_log.json"))
-    ap.add_argument("--update-build", default=str(ROOT / "data" / "processed" / "build_log.json"))
+    ap.add_argument("--v4", default=str(data_root() / "raw" / "gramcianinov_v4"))
+    ap.add_argument("--update", default=str(data_root() / "raw" / "gramcianinov_update_2026-12-16"))
+    ap.add_argument("--v4-build", default=str(data_root() / "processed" / "v4" / "build_log.json"))
+    ap.add_argument("--update-build", default=str(data_root() / "processed" / "build_log.json"))
     ap.add_argument("--time-offsets", default=str(ROOT / "config" / "time_offsets_update_2026-12-16.yaml"))
-    ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
+    ap.add_argument("--out", default=str(data_root() / "processed"))
     args = ap.parse_args()
     v4_raw, up_raw = Path(args.v4), Path(args.update)
     offsets = None if args.time_offsets in ("none", "") else args.time_offsets

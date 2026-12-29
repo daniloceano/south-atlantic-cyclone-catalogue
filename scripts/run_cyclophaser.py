@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_catalogue import git_state, sha256_of  # noqa: E402
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.phases import load_params, phases_for_points  # noqa: E402
 
 DEFAULT_PARAMS = ROOT / "config" / "cyclophaser_params-track.yaml"
@@ -51,7 +52,7 @@ def _work(args):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
+    ap.add_argument("--processed", type=Path, default=data_root() / "processed")
     ap.add_argument("--params", type=Path, default=DEFAULT_PARAMS)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--limit", type=int, default=0, help="only the first N tracks (trial run)")

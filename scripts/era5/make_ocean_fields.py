@@ -52,6 +52,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.era5 import local_wind as lw  # noqa: E402
 from sacatalogue.era5 import ocean as oc  # noqa: E402
 from sacatalogue.era5 import passage as ps  # noqa: E402
@@ -509,7 +510,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=list(cmds))
     ap.add_argument("--store", choices=list(oc.STORES), help="default: all (plan, sample, run, progress)")
-    ap.add_argument("--processed", type=Path, default=ROOT / "data" / "processed")
+    ap.add_argument("--processed", type=Path, default=data_root() / "processed")
     ap.add_argument("--start", help="first day, YYYY-MM-DD (default: the catalogue's first point)")
     ap.add_argument("--end", help="last day, YYYY-MM-DD (default: the catalogue's last point)")
     ap.add_argument("--conns", type=int, default=2, help="times read in parallel (default 2)")
