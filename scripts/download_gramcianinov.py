@@ -26,6 +26,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from sacatalogue.paths import data_root  # noqa: E402
 DATASET = "kwcvfr52hp"
 API = "https://data.mendeley.com/public-api/datasets/" + DATASET
 # The public API answers 403 to urllib's default User-Agent; use a plain generic one.
@@ -70,7 +72,7 @@ def folder_paths(folders: list[dict]) -> dict[str, str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dest", default=str(ROOT / "data" / "raw" / "gramcianinov_v4"))
+    ap.add_argument("--dest", default=str(data_root() / "raw" / "gramcianinov_v4"))
     ap.add_argument("--version", default="4")
     ap.add_argument("--workers", type=int, default=6)
     args = ap.parse_args()

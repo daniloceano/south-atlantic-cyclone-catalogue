@@ -1,0 +1,8 @@
+# The one place that says where the data are. Read by src/sacatalogue/paths.py.
+#
+# `data_root` holds raw/, external/ and processed/. A relative path starts at the
+# repository. The environment variable SACAT_DATA, when set, wins over this file.
+#
+# Front CM-15 moves the data to the storage area: when the copy is checked, this line becomes
+#   data_root: /p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue
+data_root: data

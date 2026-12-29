@@ -42,6 +42,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue import __version__  # noqa: E402
 from sacatalogue.masks import Masks  # noqa: E402
 from sacatalogue.read_gramcianinov import FORMATS, read_gramcianinov, track_files  # noqa: E402
@@ -49,7 +50,7 @@ from sacatalogue.regions import boundary_cases, genesis_region  # noqa: E402
 from sacatalogue.select import flag_points, select_tracks  # noqa: E402
 
 
-DEFAULT_RAW = {"update": "data/raw/gramcianinov_update_2026-12-16", "v4": "data/raw/gramcianinov_v4"}
+DEFAULT_RAW = {"update": "raw/gramcianinov_update_2026-12-16", "v4": "raw/gramcianinov_v4"}
 DEFAULT_OFFSETS = "config/time_offsets_update_2026-12-16.yaml"
 
 
@@ -89,22 +90,22 @@ def main() -> int:
     ap.add_argument("--format", choices=sorted(FORMATS), default="update",
                     help="version of the track database (see module doc)")
     ap.add_argument("--raw", default=None,
-                    help=f"dataset folder (default: {DEFAULT_RAW})")
+                    help=f"dataset folder (default, under the data root: {DEFAULT_RAW})")
     ap.add_argument("--source", default="ERA5")
     ap.add_argument("--area", default="ExSAt")
     ap.add_argument("--selection", default=str(ROOT / "config" / "selection.yaml"))
     ap.add_argument("--regions", default=str(ROOT / "config" / "genesis_regions.yaml"))
-    ap.add_argument("--natural-earth", default=str(ROOT / "data" / "external" / "natural_earth"))
+    ap.add_argument("--natural-earth", default=str(data_root() / "external" / "natural_earth"))
     ap.add_argument("--time-offsets", default=None,
                     help=f"per-file time offsets for --format update (default: {DEFAULT_OFFSETS}; "
                          "'none' = no offset correction)")
-    ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
+    ap.add_argument("--out", default=str(data_root() / "processed"))
     args = ap.parse_args()
 
     t0 = time.perf_counter()
     timing = {}
     if args.raw is None:
-        args.raw = str(ROOT / DEFAULT_RAW[args.format])
+        args.raw = str(data_root() / DEFAULT_RAW[args.format])
     fmt = FORMATS[args.format]
     if args.format == "update" and args.time_offsets is None:
         args.time_offsets = str(ROOT / DEFAULT_OFFSETS)

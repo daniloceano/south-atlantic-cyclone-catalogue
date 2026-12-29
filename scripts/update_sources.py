@@ -28,12 +28,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from sacatalogue.paths import data_root  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--raw", default=str(ROOT / "data" / "raw" / "gramcianinov_v4"))
-    ap.add_argument("--processed", default=str(ROOT / "data" / "processed"))
+    ap.add_argument("--raw", default=str(data_root() / "raw" / "gramcianinov_v4"))
+    ap.add_argument("--processed", default=str(data_root() / "processed"))
     ap.add_argument("--access-date", required=True, help="date of the download (YYYY-MM-DD)")
     ap.add_argument("--sources", default=str(ROOT / "metadata" / "sources.json"))
     ap.add_argument("--entry", default="gramcianinov_tracks",

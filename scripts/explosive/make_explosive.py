@@ -28,6 +28,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
 from build_catalogue import git_state, sha256_of  # noqa: E402
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue import explosive as ex  # noqa: E402
 
 COLUMNS = ["track_id", "time", "lon", "lat", "mslp", "mslp_lon_source", "mslp_lat_source"]
@@ -233,7 +234,7 @@ def compare(processed: Path) -> None:
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("step", choices=["run", "verify", "doubtful", "compare", "final"])
-    a.add_argument("--processed", type=Path, default=ROOT / "data/processed")
+    a.add_argument("--processed", type=Path, default=data_root() / "processed")
     a.add_argument("--points", type=int, default=300)
     a = a.parse_args()
     if a.step == "verify":

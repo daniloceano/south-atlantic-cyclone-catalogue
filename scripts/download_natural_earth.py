@@ -18,6 +18,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from sacatalogue.paths import data_root  # noqa: E402
 SHA256 = {  # release v5.1.2, checked 2026-12-15
     "ne_50m_land.geojson": "e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b",
     "ne_50m_admin_0_countries.geojson": "3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb",
@@ -27,7 +29,7 @@ URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/{tag}/geoj
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dest", default=str(ROOT / "data" / "external" / "natural_earth"))
+    ap.add_argument("--dest", default=str(data_root() / "external" / "natural_earth"))
     args = ap.parse_args()
     cfg = yaml.safe_load((ROOT / "config" / "selection.yaml").read_text())["natural_earth"]
     dest = Path(args.dest)

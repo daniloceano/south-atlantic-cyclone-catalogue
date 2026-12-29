@@ -47,6 +47,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from sacatalogue.paths import data_root  # noqa: E402
 from sacatalogue.read_gramcianinov import FORMATS, read_gramcianinov  # noqa: E402
 from sacatalogue.regions import genesis_region  # noqa: E402
 
@@ -123,7 +124,7 @@ def main() -> int:
     ap.add_argument("--regions", default=str(ROOT / "config" / "genesis_regions.yaml"))
     ap.add_argument("--time-offsets", default=None,
                     help="update format: per-file time offsets (default: the build's, from build_log.json)")
-    ap.add_argument("--out", default=str(ROOT / "data" / "processed"))
+    ap.add_argument("--out", default=str(data_root() / "processed"))
     args = ap.parse_args()
     out = Path(args.out)
     old_path = Path(args.old)
@@ -152,7 +153,7 @@ def main() -> int:
         recomputed.fillna("none") != old_region.fillna("none").loc[recomputed.index]])
 
     # ---- new database (all ERA5 tracks) ---------------------------------------------
-    raw = args.raw or str(ROOT / "data" / "raw" / {"update": "gramcianinov_update_2026-12-16",
+    raw = args.raw or str(data_root() / "raw" / {"update": "gramcianinov_update_2026-12-16",
                                                     "v4": "gramcianinov_v4"}[args.format])
     if args.time_offsets is None and (out / "build_log.json").exists():
         args.time_offsets = json.loads((out / "build_log.json").read_text())["arguments"].get("time_offsets")
