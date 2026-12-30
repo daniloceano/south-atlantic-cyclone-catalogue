@@ -1,0 +1,67 @@
+# Wind (0.25°), waves (0.5°) and sea temperature fields of the site, made again from the
+# public ARCO-ERA5 copy (front CM-14; docs/ocean-fields.md). Only started by hand. One job per
+# year; the result is an artifact kept for 1 day, to be deleted after the download: a tar of {store}/{field}/{YYYY}/… and the
+# sha256 of every file. Climatologies are not made here: they need all years together.
+name: ocean fields
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Years, as a JSON list, e.g. [1985, 1986]'
+        required: true
+permissions:
+  contents: read
+jobs:
+  year:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        year: ${{ fromJSON(inputs.years) }}
+    env:
+      SACAT_DATA: data
+      YEAR: ${{ matrix.year }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[era5]"
+      - name: Read and encode
+        run: |
+          set -o pipefail
+          END="$YEAR-12-31"; [ "$YEAR" = 2021 ] && END=2021-01-07
+          for s in wind025 waves sst; do
+            # Twice: the second pass only repeats what failed in the first.
+            for pass in 1 2; do
+              python scripts/era5/make_ocean_fields.py run --store $s --processed out \
+                --start "$YEAR-01-01" --end "$END" --conns 8 --max-mb-s 60 --log-every 200 && break
+            done
+          done
+      - name: Count, hash, pack
+        run: |
+          python - <<'P'
+          import datetime as dt, os, pathlib, sys
+          y = int(os.environ["YEAR"])
+          days = 7 if y == 2021 else (dt.date(y + 1, 1, 1) - dt.date(y, 1, 1)).days
+          want = {"wind025/ws10": 4, "waves/hs": 4, "waves/tp": 4, "waves/mwd": 4, "sst/sst": 1}
+          bad = [f"{k}: {n} of {v * days}" for k, v in want.items()
+                 if (n := len(list(pathlib.Path("out", k, str(y)).glob("*.i16.gz")))) != v * days]
+          sys.exit("; ".join(bad) or 0)
+          P
+          cd out
+          find wind025/ws10 waves/hs waves/tp waves/mwd sst/sst -name '*.i16.gz' | sort > files.txt
+          xargs sha256sum < files.txt > "../sha256_$YEAR.txt"
+          tar -cf "../ocean_$YEAR.tar" -T files.txt
+          ls -l "../ocean_$YEAR.tar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocean_${{ matrix.year }}
+          path: |
+            ocean_${{ matrix.year }}.tar
+            sha256_${{ matrix.year }}.txt
+          compression-level: 0
+          retention-days: 1  # storage is free up to 0.5 GB-month in the account
+          if-no-files-found: error
