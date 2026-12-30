@@ -1,6 +1,6 @@
 # Wind (0.25°), waves (0.5°) and sea temperature fields of the site, made again from the
 # public ARCO-ERA5 copy (front CM-14; docs/ocean-fields.md). Only started by hand. One job per
-# year; the result is an artifact kept for 7 days: a tar of {store}/{field}/{YYYY}/… and the
+# year; the result is an artifact kept for 1 day, to be deleted after the download: a tar of {store}/{field}/{YYYY}/… and the
 # sha256 of every file. Climatologies are not made here: they need all years together.
 name: ocean fields
 on:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 6
       matrix:
         year: ${{ fromJSON(inputs.years) }}
     env:
@@ -63,5 +63,5 @@ jobs:
             ocean_${{ matrix.year }}.tar
             sha256_${{ matrix.year }}.txt
           compression-level: 0
-          retention-days: 7
+          retention-days: 1  # storage is free up to 0.5 GB-month in the account
           if-no-files-found: error
