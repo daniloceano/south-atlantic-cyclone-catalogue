@@ -122,8 +122,14 @@ def undelta_rows(d: np.ndarray) -> np.ndarray:
     return (((s + 32768) % 65536) - 32768).astype("<i2")
 
 
+def same_header(b: bytes) -> bytes:
+    """Byte 9 of a gzip file names the operating system, and Python versions fill it in
+    differently (3 or 255). Always 3, so that the same field gives the same file."""
+    return b[:9] + b"\x03" + b[10:]
+
+
 def file_body(codes: np.ndarray) -> bytes:
-    return gzip.compress(delta_rows(codes).tobytes(), compresslevel=6, mtime=0)
+    return same_header(gzip.compress(delta_rows(codes).tobytes(), compresslevel=6, mtime=0))
 
 
 def read_body(data: bytes, rows: int, cols: int) -> np.ndarray:

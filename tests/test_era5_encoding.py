@@ -59,3 +59,11 @@ def test_paths_and_meta():
     lat = np.arange(20.0390625, -90, -0.703125)
     g = enc.grid_meta(lat)
     assert g["rows"] == lat.size and g["cols"] == 512 and g["dlat"] < 0
+
+
+def test_file_does_not_depend_on_the_python_version():
+    from sacatalogue.era5 import encoding, ocean
+
+    codes = np.arange(12, dtype="<i2").reshape(3, 4)
+    for body in (encoding.file_body(codes), ocean.pack(codes)):
+        assert body[:10] == bytes([0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3])

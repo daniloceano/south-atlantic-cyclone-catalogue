@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from .encoding import NODATA, QMAX, delta_rows, undelta_rows
+from .encoding import NODATA, QMAX, delta_rows, same_header, undelta_rows
 
 BUCKET = "gcp-public-data-arco-era5/ar"
 SOURCES = {  # store -> first time and hours between times
@@ -204,7 +204,7 @@ def decode(codes: np.ndarray, offset: float, step: float) -> np.ndarray:
 
 
 def pack(codes: np.ndarray) -> bytes:
-    return gzip.compress(delta_rows(codes).tobytes(), compresslevel=6, mtime=0)
+    return same_header(gzip.compress(delta_rows(codes).tobytes(), compresslevel=6, mtime=0))
 
 
 def unpack(data: bytes, rows: int, cols: int) -> np.ndarray:
