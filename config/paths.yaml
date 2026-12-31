@@ -3,6 +3,6 @@
 # `data_root` holds raw/, external/ and processed/. A relative path starts at the
 # repository. The environment variable SACAT_DATA, when set, wins over this file.
 #
-# Front CM-15 moves the data to the storage area: when the copy is checked, this line becomes
-#   data_root: /p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue
-data_root: data
+# Swell's storage area since 2026-12-31 (front CM-15). Anywhere else (another machine, GitHub),
+# set SACAT_DATA=data to use the folder data/ of the clone.
+data_root: /p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue

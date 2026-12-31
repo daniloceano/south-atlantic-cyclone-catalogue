@@ -523,7 +523,7 @@
         "ERA5/ExSAt/ff_cyc_ExSAt_era5_201912.csv": "sha256:82ce1a21970df3b9b3799af7812024b70aa9122422849464c3b029d61f63c91a",
         "README.txt": "sha256:c0e451613c4c37d4a5f8a75d96aca57cd803d0c796b33ad958711d7fb73dbe2d"
       },
-      "swell_path": "/home/danilocs/south-atlantic-cyclone-catalogue/data/raw/gramcianinov_v4",
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/raw/gramcianinov_v4",
       "role": "Every cyclone track in the catalogue: ERA5 feature tracking (TRACK, Hodges) of 850 hPa relative vorticity, spectrally filtered to T42.",
       "variables": [
         "track_id (track id, YYYYXXXX, unchanged)",
@@ -1159,8 +1159,8 @@
         "ExSat.zip": "sha256:6f7db7ecbb0a2187b67e6062806c35fbd3aaa98cd0d5e19fdf8612c102235cf2"
       },
       "files_note": "505 files: the zip as received and its 504 unpacked monthly files, copied untouched; full list with sizes in metadata/gramcianinov_update_2026-12-16_MANIFEST.sha256.txt.",
-      "swell_path": "/home/danilocs/south-atlantic-cyclone-catalogue/data/raw/gramcianinov_update_2026-12-16",
-      "swell_original_folder": "/home/danilocs/received_data/2026-12-16_gramcianinov_ExSat",
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/raw/gramcianinov_update_2026-12-16",
+      "swell_original_folder": "/p1-sto-swell/danilocs/cyclone_monitor_archive/received_data/2026-12-16_gramcianinov_ExSat",
       "role": "Every cyclone track in the catalogue since 2026-12-16 (decision of D. Couto de Souza, 2026-12-15): ERA5 feature tracking (TRACK, Hodges) of 850 hPa relative vorticity, spectrally filtered to T42, as in V4.",
       "variables": [
         "track_id (column 1: track id, YYYYXXXX, unchanged)",
@@ -1302,7 +1302,7 @@
         "series = -vor42 with hemisphere='southern' (vor42 is stored as a positive magnitude; only the labels are kept)",
         "one label per hourly catalogue point; null where CycloPhaser gives none or fails (failures listed in phases_log.json)"
       ],
-      "swell_path": "data/processed/catalogue_phases.parquet of the catalogue clone on Swell"
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/catalogue_phases.parquet"
     },
     "goes16_abi": {
       "kind": "data",
@@ -1342,7 +1342,7 @@
         "code: src/sacatalogue/satellite/, scripts/satellite/make_satellite_images.py",
         "CM-10 (2026-12-21): ir and wv also stored as values: brightness temperature degC (K - 273.15) on the same 512x512 crop, 2x2 mean of the nearest ABI pixels at 1024x1024, 8-bit linear code (0 = no data; 1-255 = -110 to +55 degC, step 0.65 K), gzip; satellite_values/{product}/{year}/{track_id}_{YYYYMMDDHH}.u8.gz, index satellite_values_index.parquet; same full-disk scan as the CM-05 image (scripts/satellite/make_satellite_values.py)"
       ],
-      "swell_path": "data/processed/satellite/{ir,wv,tc}/{year}/ and data/processed/satellite_index.parquet of the catalogue clone on Swell",
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/satellite/{ir,wv,tc}/{year}/ and /p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/satellite_index.parquet",
       "attribution": "Images derived from GOES-16 ABI data, courtesy of NOAA (modified: cropped and re-coloured)."
     },
     "gridsat_b1": {
@@ -1387,7 +1387,7 @@
         "code: src/sacatalogue/satellite/, scripts/satellite/make_satellite_images.py",
         "CM-10 (2026-12-21): ir and wv also stored as values: brightness temperature degC (K - 273.15) on the same 512x512 crop, nearest 0.07 deg grid point, 8-bit linear code (0 = no data; 1-255 = -110 to +55 degC, step 0.65 K), gzip; satellite_values/{product}/{year}/{track_id}_{YYYYMMDDHH}.u8.gz, index satellite_values_index.parquet (scripts/satellite/make_satellite_values.py)"
       ],
-      "swell_path": "data/processed/satellite/{ir,wv}/{year}/ and data/processed/satellite_index.parquet of the catalogue clone on Swell",
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/satellite/{ir,wv}/{year}/ and /p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/satellite_index.parquet",
       "access_used": "AWS mirror (faster from Swell than NCEI HTTPS: 5.4 s against 19.7 s for one 1995 time), HTTP range reads of the irwin_cdr and irwvp chunks only (~12 MB per time against ~47-58 MB per file)"
     },
     "era5_arco_wb2_512x256": {
@@ -1423,7 +1423,7 @@
       ],
       "measured": "2026-12-21 against the 0.25 deg 6-hourly ARCO store (8 times of June 2019): cyclone central pressure shallower by 0.25 hPa (median), 0.74 hPa (p90), 2.6 hPa (max); 10 m wind maximum in 10 deg boxes lower by 0.5 m s-1 (median, 3 %), 1.4 (p90), 6.6 (max)",
       "access": "No key or account (no CDS API). Read with scripts/era5/make_era5_fields.py",
-      "swell_path": "/home/danilocs/south-atlantic-cyclone-catalogue/data/processed/era5/ (filled by CM-11 mandate 01)",
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/era5/",
       "files": null
     },
     "era5_arco_025_hourly": {
@@ -1575,7 +1575,7 @@
       ],
       "measured": "2026-12-22, cloud: stored values equal the source within step / 2; wind speed equals sqrt(u10^2 + v10^2) within 2e-6 m s-1; SST is constant within the day at more than 99 % of the points",
       "access": "No key or account (no CDS API). Read with scripts/era5/make_ocean_fields.py",
-      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/{waves,sst}/ (being filled by the CM-14 run)",
+      "swell_path": "/p1-sto-swell/danilocs/south-atlantic-cyclone-catalogue/processed/{waves,sst}/",
       "files": null
     },
     "era5_cds_hourly_wind_swell": {
