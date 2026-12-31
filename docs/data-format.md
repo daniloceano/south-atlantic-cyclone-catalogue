@@ -78,8 +78,8 @@ received 2026-12-16. Not yet published: the author will publish it on Zenodo, an
 DOI will be added to `metadata/sources.json` → `gramcianinov_tracks_update` (now
 `doi: null`, `pending: true`). On Swell: the zip and its unpacked contents, untouched,
 read-only, with `MANIFEST.sha256.txt`, in
-`data/raw/gramcianinov_update_2026-12-16/` of the catalogue clone (the first copy, where
-the zip was unpacked, is `/home/danilocs/received_data/2026-12-16_gramcianinov_ExSat/`).
+`raw/gramcianinov_update_2026-12-16/` of the data root (`config/paths.yaml`; the first copy, where
+the zip was unpacked, is `/p1-sto-swell/danilocs/cyclone_monitor_archive/received_data/2026-12-16_gramcianinov_ExSat/`).
 Copy of the manifest in Git: `metadata/gramcianinov_update_2026-12-16_MANIFEST.sha256.txt`.
 
 **No README came with the files**, so nothing can be quoted; what follows is measured

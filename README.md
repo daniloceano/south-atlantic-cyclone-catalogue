@@ -44,6 +44,7 @@ and the masks' sources: [docs/selection.md](docs/selection.md) and
 
 ```bash
 pip install -e ".[test]"
+export SACAT_DATA=data                     # outside Swell: keep the data in data/ of the clone
 python scripts/download_natural_earth.py   # masks (public domain, sha256-checked)
 pytest -q
 ```

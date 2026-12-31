@@ -14,7 +14,8 @@ Fields left `null` there are filled by the import on Swell **before** the data a
 ## Build (on Swell)
 
 Working copy: `/home/danilocs/south-atlantic-cyclone-catalogue` on Swell (Python venv in
-`.venv/`, not in Git). From the repository root:
+`.venv/`, not in Git). The data are not in it: every `data/…` below means the data root of `config/paths.yaml`, the storage area
+since 2026-12-31. From the repository root:
 
 ```bash
 pip install -e ".[test,build]"
