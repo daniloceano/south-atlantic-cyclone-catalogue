@@ -8,7 +8,7 @@ CM-11 store ([era5.md](era5.md)). Code: [`scripts/era5/make_ocean_fields.py`](..
 | Store | Fields | Grid | Times | Read | Kept |
 |---|---|---|---|---|---|
 | `wind025` | 10 m wind speed | 0.25° | 6-hourly | 123 GB | 7.1 GB |
-| `waves` | significant height, peak period, mean direction | 0.5° | 6-hourly | 222 GB | 2.7 GB |
+| `waves` | significant height, peak period, mean direction; energy period (CM-18) | 0.5° | 6-hourly | 222 GB; about 74 GB | 2.7 GB; 0.9 GB |
 | `sst` | sea surface temperature | 0.25° | daily, 12 UTC | 15 GB | 1.1 GB |
 
 Region: 20° N – 75° S, 100° W – 40° E. Read and kept are projections for 1979-01-01 to
@@ -27,6 +27,19 @@ Region: 20° N – 75° S, 100° W – 40° E. Read and kept are projections for
 - **Partial reads.** A source file is one global field in independently compressed blocks of
   91 rows. Asking only for the blocks of the region reads about 62 % of the bytes.
 - **SST once a day.** It is constant within the day at more than 99 % of the points.
+
+## Energy period and depth (front CM-18, 2026-12-31)
+
+- `waves/te` is ERA5's `mean_wave_period`. ECMWF defines it as m₋₁/m₀ of the wave spectrum, "also commonly known as the energy
+  mean wave period", and gives the energy flux per metre of crest in deep water as P = ρ g² Hs² Te / 64π (note "Wave parameters",
+  ECMWF). The flux is not stored: it is computed from `hs` and `te`. Rounding to the stored steps changes it by 1 % (median) and
+  by less than 3 % in 95 % of the points with Hs above 1 m.
+- Te is not a fixed share of the peak period: over the sea of the region Te/Tp goes from 0.63 to 1.02 (5–95 %, 56 times), so it is
+  read and not estimated.
+- `waves/static/depth.i16.gz` is ERA5's `model_bathymetry` (999 = 999 m or more; one file, it does not change). Where the depth is less
+  than half the deep-water wavelength g Te² / 2π the formula is off by up to about 17 %; elsewhere by less than 2 % (same 56 times).
+- Made with `run --store waves --fields te` and `static --store waves`; on GitHub, workflow `ocean-fields.yml` with stores `waves` and
+  fields `te`. Tests and numbers: site repository, `docs/live/CM-18/TASKS.md`.
 
 ## Wind from the files already on Swell (2026-12-23)
 

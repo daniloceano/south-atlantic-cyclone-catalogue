@@ -7,6 +7,8 @@ Reads the public ARCO-ERA5 copy over HTTPS: no key, no CDS.
   python scripts/era5/make_ocean_fields.py plan
   python scripts/era5/make_ocean_fields.py sample --store waves --n-times 40
   python scripts/era5/make_ocean_fields.py run --store wind025 --conns 2 --max-mb-s 10   (tmux; resumes)
+  python scripts/era5/make_ocean_fields.py run --store waves --fields te   (only these fields of the store)
+  python scripts/era5/make_ocean_fields.py static --store waves
   python scripts/era5/make_ocean_fields.py progress
   python scripts/era5/make_ocean_fields.py check --store wind025
   python scripts/era5/make_ocean_fields.py verify --store wind025 --n-times 30
@@ -21,6 +23,7 @@ downloading it; with ``--compare N`` it only compares N times with the public co
 Outputs under ``--processed`` (default ``data/processed``):
 
   {store}/{field}/{YYYY}/{YYYYMMDDHH}.i16.gz   one file per field and time
+  {store}/static/{field}.i16.gz                ``static``: fields that do not change (depth)
   {store}/meta.json                            grid, fields, encoding, times, source
   {store}/climatology/…                        percentiles (wind025 ws10, waves hs) or
                                                daily mean (sst), and climatology/meta.json
@@ -93,6 +96,19 @@ def one_store(args) -> str:
     return args.store
 
 
+def names_of(args, store: str) -> list[str]:
+    """Fields of the store to work on: ``--fields``, or all."""
+    known = oc.STORES[store]["fields"]
+    if wrong := [k for k in args.fields or [] if k not in known]:
+        raise SystemExit(f"{store} has no field {', '.join(wrong)} (it has {', '.join(known)})")
+    return args.fields or list(known)
+
+
+def field_meta(f: dict) -> dict:
+    return {"label": f["label"], "units": f["units"], "offset": f["offset"], "step": f["step"],
+            "nodata": NODATA, "source_variable": f["var"], "level_hPa": None}
+
+
 def write_meta(out: Path, store: str, ts: list[datetime], source: dict | None = None) -> None:
     s = oc.STORES[store]
     meta = {
@@ -100,19 +116,20 @@ def write_meta(out: Path, store: str, ts: list[datetime], source: dict | None = 
         "time": {"start": f"{ts[0]:%Y-%m-%dT%H:%M:%S}", "end": f"{ts[-1]:%Y-%m-%dT%H:%M:%S}",
                  "step_hours": s["step_hours"]},
         "grid": oc.grid_meta(store),
-        "fields": {k: {"label": f["label"], "units": f["units"], "offset": f["offset"], "step": f["step"],
-                       "nodata": NODATA, "source_variable": f["var"], "level_hPa": None}
-                   for k, f in s["fields"].items()},
+        "fields": {k: field_meta(f) for k, f in s["fields"].items()},
         "decode": "gzip; int16 little-endian rows x cols; per row cumulative sum modulo 2^16; "
                   "value = offset + step * code; code -32768 = no data",
         "source": source or {"store": f"gs://{oc.BUCKET}/{oc.SOURCES[s['source']]['name']}", "registry_key": "era5_arco_0p25_ocean"},
         "generated_by": "scripts/era5/make_ocean_fields.py", "generated_at": now_iso()}
+    if "static" in s:
+        meta["static"] = {k: field_meta(f) for k, f in s["static"].items()}
     write_atomic(out / store / "meta.json", (json.dumps(meta, indent=1) + "\n").encode())
 
 
-def process_time(store: str, t: datetime, out: Path, limit: oc.RateLimit) -> dict:
+def process_time(store: str, t: datetime, out: Path, limit: oc.RateLimit, names: list[str]) -> dict:
     rec = {"time": f"{t:%Y%m%d%H}", "read": 0, "fields": {}}
-    for name, f in oc.STORES[store]["fields"].items():
+    for name in names:
+        f = oc.STORES[store]["fields"][name]
         p = out / oc.rel_path(store, name, t)
         if p.exists():
             continue
@@ -127,21 +144,22 @@ def process_time(store: str, t: datetime, out: Path, limit: oc.RateLimit) -> dic
     return rec
 
 
-def is_done(out: Path, store: str, t: datetime) -> bool:
-    return all((out / oc.rel_path(store, k, t)).exists() for k in oc.STORES[store]["fields"])
+def is_done(out: Path, store: str, t: datetime, names: list[str] | None = None) -> bool:
+    return all((out / oc.rel_path(store, k, t)).exists() for k in names or oc.STORES[store]["fields"])
 
 
 def walk(args, store: str, ts: list[datetime], out: Path, work: Path) -> list[dict]:
     """Download, pack and write the missing times; returns their records."""
     work.mkdir(parents=True, exist_ok=True)
-    todo = [t for t in ts if not is_done(out, store, t)]
+    names = names_of(args, store)
+    todo = [t for t in ts if not is_done(out, store, t, names)]
     print(f"{store}: {len(ts)} times, {len(ts) - len(todo)} done, {len(todo)} to do", flush=True)
     limit = oc.RateLimit(args.max_mb_s)
     t_run, recs, read, failed = time.time(), [], 0, 0
 
     def job(t):
         try:
-            return process_time(store, t, out, limit)
+            return process_time(store, t, out, limit, names)
         except Exception as e:  # noqa: BLE001 — recorded, retried by the next run
             return {"time": f"{t:%Y%m%d%H}", "error": repr(e), "at": now_iso()}
 
@@ -167,13 +185,15 @@ def walk(args, store: str, ts: list[datetime], out: Path, work: Path) -> list[di
     return recs
 
 
-def verify_times(store: str, ts: list[datetime], out: Path, limit: oc.RateLimit, extra: float = 0.0) -> dict:
+def verify_times(store: str, ts: list[datetime], out: Path, limit: oc.RateLimit, extra: float = 0.0,
+                 names: list[str] | None = None) -> dict:
     """Read times again from the source; stored values must be within step/2 (+ ``extra``) of it."""
     g = oc.grid_meta(store)
     worst: dict[str, float] = {}
     missing, mask = [], 0
+    fields = {k: f for k, f in oc.STORES[store]["fields"].items() if k in (names or oc.STORES[store]["fields"])}
     for t in ts:
-        for name, f in oc.STORES[store]["fields"].items():
+        for name, f in fields.items():
             p = out / oc.rel_path(store, name, t)
             if not p.exists():
                 missing.append(str(p.relative_to(out)))
@@ -182,7 +202,7 @@ def verify_times(store: str, ts: list[datetime], out: Path, limit: oc.RateLimit,
             got = oc.decode(oc.unpack(p.read_bytes(), g["rows"], g["cols"]), f["offset"], f["step"])
             mask += int((np.isnan(src) != np.isnan(got)).sum())
             worst[name] = max(worst.get(name, 0.0), float(np.nanmax(np.abs(src - got))))
-    allowed = {k: f["step"] / 2 + extra for k, f in oc.STORES[store]["fields"].items()}
+    allowed = {k: f["step"] / 2 + extra for k, f in fields.items()}
     ok = bool(worst) and not missing and not mask and all(worst[k] <= allowed[k] + 1e-6 for k in worst)
     return {"pass": ok, "times": len(ts), "missing": missing[:20], "nodata_mismatch": mask,
             "max_abs_error": worst, "allowed": allowed, "at": now_iso()}
@@ -224,7 +244,7 @@ def cmd_sample(args):
             raise SystemExit("sample: nothing new was read (delete ocean_sample/ to repeat it)")
         n = len(recs)
         kb = {k: round(sum(r["fields"][k]["bytes"] for r in recs if k in r["fields"]) / n / 1e3, 1)
-              for k in oc.STORES[s]["fields"]}
+              for k in names_of(args, s)}
         read = sum(r["read"] for r in recs)
         res = {"store": s, "times": n, "MB_read_per_time": round(read / n / 1e6, 2),
                "MB_s": round(read / el / 1e6, 1), "kB_per_time": kb,
@@ -234,7 +254,8 @@ def cmd_sample(args):
                "projection": {"times": len(ts), "read_GB": round(read / n * len(ts) / 1e9, 1),
                               "store_GB": round(sum(kb.values()) * len(ts) / 1e6, 2),
                               "hours": round(el / n * len(ts) / 3600, 1)},
-               "verify": verify_times(s, pick[:: max(1, len(pick) // 4)], out, oc.RateLimit(args.max_mb_s))}
+               "verify": verify_times(s, pick[:: max(1, len(pick) // 4)], out, oc.RateLimit(args.max_mb_s),
+                                      names=names_of(args, s))}
         if s == "waves":
             src = oc.read_domain("1h", oc.STORES[s]["fields"]["hs"]["var"], pick[0], session())[0]
             res["odd_columns_interpolated_ratio"] = round(oc.interpolated_share(src), 4)
@@ -248,6 +269,19 @@ def cmd_run(args):
         ts = oc.times(s, t0, t1)
         write_meta(args.processed, s, ts)
         walk(args, s, ts, args.processed, args.processed / "ocean_work" / s)
+
+
+def cmd_static(args):
+    """Fields that do not change with time, read at two times far apart that must be equal."""
+    s = one_store(args)
+    for name, f in oc.STORES[s].get("static", {}).items():
+        a, b = (oc.cut(oc.read_domain(oc.STORES[s]["source"], f["var"], t, session())[0], s, name)
+                for t in (datetime(1979, 1, 1), datetime(2020, 12, 31)))
+        if not np.array_equal(a, b, equal_nan=True):
+            raise SystemExit(f"static: {name} changes with time")
+        codes, clipped = oc.encode(a, f["offset"], f["step"])
+        write_atomic(args.processed / s / "static" / f"{name}.i16.gz", oc.pack(codes))
+        print(json.dumps({"field": name, "min": float(np.nanmin(a)), "max": float(np.nanmax(a)), "clipped": clipped}))
 
 
 def cmd_wind_local(args):
@@ -323,8 +357,10 @@ def cmd_check(args):
     deep = set(np.random.default_rng(args.seed).choice(len(ts), min(args.n_decode, len(ts)), replace=False).tolist())
     missing, bad, nbytes, files = [], [], 0, 0
     nodata: dict[str, list[int]] = {}
+    names = names_of(args, s)
     for i, t in enumerate(ts):
-        for name, f in oc.STORES[s]["fields"].items():
+        for name in names:
+            f = oc.STORES[s]["fields"][name]
             p = args.processed / oc.rel_path(s, name, t)
             if not p.exists():
                 missing.append(str(p.relative_to(args.processed)))
@@ -358,7 +394,7 @@ def cmd_verify(args):
     ts = oc.times(s, t0, t1)
     pick = np.sort(np.random.default_rng(args.seed).choice(len(ts), min(args.n_times, len(ts)), replace=False))
     save_check(args, s, "verify", verify_times(s, [ts[i] for i in pick], args.processed, oc.RateLimit(args.max_mb_s),
-                                               args.tolerance))
+                                               args.tolerance, names_of(args, s)))
 
 
 def write_static(args, store: str, rel: str, codes: np.ndarray) -> None:
@@ -424,7 +460,7 @@ def cmd_climatology(args):
     ts = [t for t in oc.times(s, t0, t1) if y0 <= t.year <= y1]
     if not ts or ts[0].year != y0 or ts[-1].year != y1:
         raise SystemExit(f"{s}: the store does not cover {y0}-{y1}")
-    lost = [t for t in ts if not is_done(args.processed, s, t)]
+    lost = [t for t in ts if not is_done(args.processed, s, t, ["sst" if s == "sst" else PERCENTILE_FIELD[s]])]
     if lost:
         raise SystemExit(f"{s}: {len(lost)} times of the period are missing (first {lost[0]})")
     res = clim_daily(args, ts) if s == "sst" else clim_percentiles(args, s, ts)
@@ -504,12 +540,13 @@ def cmd_passage(args):
 
 
 def main(argv=None):
-    cmds = {"plan": cmd_plan, "sample": cmd_sample, "run": cmd_run, "progress": cmd_progress,
+    cmds = {"plan": cmd_plan, "sample": cmd_sample, "run": cmd_run, "static": cmd_static, "progress": cmd_progress,
             "check": cmd_check, "verify": cmd_verify, "climatology": cmd_climatology,
             "passage": cmd_passage, "wind-local": cmd_wind_local}
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=list(cmds))
     ap.add_argument("--store", choices=list(oc.STORES), help="default: all (plan, sample, run, progress)")
+    ap.add_argument("--fields", nargs="+", help="run, sample, check, verify: only these fields of the store")
     ap.add_argument("--processed", type=Path, default=data_root() / "processed")
     ap.add_argument("--start", help="first day, YYYY-MM-DD (default: the catalogue's first point)")
     ap.add_argument("--end", help="last day, YYYY-MM-DD (default: the catalogue's last point)")

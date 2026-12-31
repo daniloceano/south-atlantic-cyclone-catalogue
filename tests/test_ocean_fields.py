@@ -102,3 +102,19 @@ def test_interpolated_columns_are_recognised():
     y = x.copy()
     y[:, 1:-1:2] = 0.5 * (y[:, :-2:2] + y[:, 2::2])
     assert oc.interpolated_share(y) < 1e-6 < 0.5 < oc.interpolated_share(x)
+
+
+def test_static_field_is_cut_and_packed_like_the_others():
+    f = oc.STORES["waves"]["static"]["depth"]
+    v = np.tile(np.linspace(5, 999, oc.NLON), (oc.ROW1 - oc.ROW0 + 1, 1))
+    d = oc.cut(v, "waves", "depth")
+    g = oc.grid_meta("waves")
+    codes, clipped = oc.encode(d, f["offset"], f["step"])
+    back = oc.decode(oc.unpack(oc.pack(codes), g["rows"], g["cols"]), f["offset"], f["step"])
+    assert d.shape == (g["rows"], g["cols"]) and clipped == 0
+    assert np.abs(back - d).max() <= 0.5
+
+
+def test_no_name_is_both_a_field_and_static():
+    for s in oc.STORES.values():
+        assert not set(s["fields"]) & set(s.get("static", {}))
