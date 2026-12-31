@@ -5,8 +5,8 @@ CM-11 store (``i16-delta-gzip/1``, ``sacatalogue.era5.encoding``), over 20° N �
 100° W – 40° E:
 
 - ``wind025``: 10 m wind speed, 0.25°, every 6 h;
-- ``waves``: significant height, peak period and mean direction of combined wind waves and
-  swell, 0.5°, every 6 h. The public copy holds waves on 0.25°, but its odd rows and
+- ``waves``: significant height, peak period, mean direction and energy period (CM-18) of
+  combined wind waves and swell, 0.5°, every 6 h, and once the depth of the wave model. The public copy holds waves on 0.25°, but its odd rows and
   columns are linear interpolations of the even ones (checked by ``interpolated_share``),
   so the 0.5° points are kept as they are and nothing is lost;
 - ``sst``: sea surface temperature, 0.25°, once a day (12 UTC).
@@ -52,7 +52,14 @@ STORES: dict[str, dict] = {
             "tp": {"var": "peak_wave_period", "units": "s", "add": 0.0, "offset": 0.0, "step": 0.1,
                    "label": "Peak wave period", "range": (0, 40)},
             "mwd": {"var": "mean_wave_direction", "units": "degrees (coming from)", "add": 0.0, "offset": 0.0,
-                    "step": 2.0, "label": "Mean wave direction", "range": (0, 360)}}},
+                    "step": 2.0, "label": "Mean wave direction", "range": (0, 360)},
+            # ERA5's mean wave period is m(-1)/m(0) of the spectrum: the energy period (docs/ocean-fields.md).
+            "te": {"var": "mean_wave_period", "units": "s", "add": 0.0, "offset": 0.0, "step": 0.1,
+                   "label": "Energy period (mean wave period)", "range": (0, 40)}},
+        # One file for all times: {store}/static/{field}.i16.gz.
+        "static": {
+            "depth": {"var": "model_bathymetry", "units": "m", "add": 0.0, "offset": 0.0, "step": 1.0,
+                      "label": "Depth of the wave model (999 = 999 m or more)", "range": (0, 999)}}},
     "sst": {
         "source": "6h", "stride": 1, "step_hours": 24, "hour": 12,
         "fields": {"sst": {"var": "sea_surface_temperature", "units": "degC", "add": -KELVIN, "offset": 0.0,
@@ -178,7 +185,9 @@ def read_domain(source: str, var: str, t: datetime, session,
 def cut(values: np.ndarray, store: str, field: str) -> np.ndarray:
     """The store's points, in stored units, from the rows given by ``read_domain``."""
     rows, cols = rows_cols(store)
-    return values[rows - ROW0][:, cols].astype("float64") + STORES[store]["fields"][field]["add"]
+    s = STORES[store]
+    f = s["fields"].get(field) or s["static"][field]
+    return values[rows - ROW0][:, cols].astype("float64") + f["add"]
 
 
 def interpolated_share(values: np.ndarray) -> float:

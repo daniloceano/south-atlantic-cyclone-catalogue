@@ -1,5 +1,5 @@
 # Wind (0.25°), waves (0.5°) and sea temperature fields of the site, made again from the
-# public ARCO-ERA5 copy (front CM-14; docs/ocean-fields.md). Only started by hand. One job per
+# public ARCO-ERA5 copy (fronts CM-14 and CM-18; docs/ocean-fields.md). Only started by hand. One job per
 # year; the result is an artifact kept for 1 day, to be deleted after the download: a tar of {store}/{field}/{YYYY}/… and the
 # sha256 of every file. Climatologies are not made here: they need all years together.
 name: ocean fields
@@ -9,6 +9,12 @@ on:
       years:
         description: 'Years, as a JSON list, e.g. [1985, 1986]'
         required: true
+      stores:
+        description: 'Stores, e.g. waves'
+        default: wind025 waves sst
+      fields:
+        description: 'Only these fields, e.g. te (with one store; empty = all)'
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -23,6 +29,8 @@ jobs:
     env:
       SACAT_DATA: data
       YEAR: ${{ matrix.year }}
+      STORES: ${{ inputs.stores }}
+      FIELDS: ${{ inputs.fields }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,10 +41,10 @@ jobs:
         run: |
           set -o pipefail
           END="$YEAR-12-31"; [ "$YEAR" = 2021 ] && END=2021-01-07
-          for s in wind025 waves sst; do
+          for s in $STORES; do
             # Twice: the second pass only repeats what failed in the first.
             for pass in 1 2; do
-              python scripts/era5/make_ocean_fields.py run --store $s --processed out \
+              python scripts/era5/make_ocean_fields.py run --store $s ${FIELDS:+--fields $FIELDS} --processed out \
                 --start "$YEAR-01-01" --end "$END" --conns 8 --max-mb-s 60 --log-every 200 && break
             done
           done
@@ -46,13 +54,16 @@ jobs:
           import datetime as dt, os, pathlib, sys
           y = int(os.environ["YEAR"])
           days = 7 if y == 2021 else (dt.date(y + 1, 1, 1) - dt.date(y, 1, 1)).days
-          want = {"wind025/ws10": 4, "waves/hs": 4, "waves/tp": 4, "waves/mwd": 4, "sst/sst": 1}
+          from sacatalogue.era5.ocean import STORES
+          only = os.environ["FIELDS"].split()
+          want = {f"{s}/{f}": 24 // STORES[s]["step_hours"] for s in os.environ["STORES"].split()
+                  for f in STORES[s]["fields"] if not only or f in only}
           bad = [f"{k}: {n} of {v * days}" for k, v in want.items()
                  if (n := len(list(pathlib.Path("out", k, str(y)).glob("*.i16.gz")))) != v * days]
           sys.exit("; ".join(bad) or 0)
           P
           cd out
-          find wind025/ws10 waves/hs waves/tp waves/mwd sst/sst -name '*.i16.gz' | sort > files.txt
+          find $STORES -name '*.i16.gz' | sort > files.txt
           xargs sha256sum < files.txt > "../sha256_$YEAR.txt"
           tar -cf "../ocean_$YEAR.tar" -T files.txt
           ls -l "../ocean_$YEAR.tar"
